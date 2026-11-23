@@ -1,6 +1,10 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET" />
-    <application android:label="Readable SVGA" android:theme="@android:style/Theme.Material.Light.NoActionBar">
+    <application android:label="SVGA-Next" android:theme="@android:style/Theme.Material.Light.NoActionBar">
+        <activity android:name=".NormalPerformanceActivity" android:exported="true" />
+        <activity android:name=".FullscreenPerformanceActivity" android:exported="true" />
+        <activity android:name=".ListPerformanceActivity" android:exported="true" />
+        <activity android:name=".DownsamplePerformanceActivity" android:exported="true" />
         <activity android:name=".PerformanceActivity" android:exported="true" />
         <activity android:name=".CompatDemoActivity" android:exported="true" />
         <activity android:name=".MainActivity" android:exported="true">

@@ -36,6 +36,22 @@ class BenchmarkTests {
         assertThrows(IllegalArgumentException::class.java) { BenchmarkConfig("heartbeat.svga", playbackMillis = 0) }
     }
 
+    @Test fun networkSourceValidatesProtocolAndExport() {
+        val source = BenchmarkSource.Network("https://cdn.jsdelivr.net/gh/yyued/SVGA-Samples@master/posche.svga", "Porsche")
+        assertEquals("url:https://cdn.jsdelivr.net/gh/yyued/SVGA-Samples@master/posche.svga", source.key)
+        assertThrows(IllegalArgumentException::class.java) { BenchmarkSource.Network("ftp://example.com/test.svga") }
+        val config = BenchmarkConfig(source, BenchmarkScenario.FULLSCREEN, width = 1080, height = 1920)
+        assertEquals(BenchmarkScenario.FULLSCREEN, config.scenario)
+        assertEquals("https://cdn.jsdelivr.net/gh/yyued/SVGA-Samples@master/posche.svga", config.asset)
+    }
+
+    @Test fun allScenariosSupportedInBenchmarkConfig() {
+        BenchmarkScenario.values().forEach { scenario ->
+            val config = BenchmarkConfig(BenchmarkSource.Asset("heartbeat.svga"), scenario = scenario)
+            assertEquals(scenario, config.scenario)
+        }
+    }
+
     @Test fun renderFpsCountsActualDrawsInsteadOfMainThreadCallbacks() {
         val render = RenderMeasurements(30, 3000.0, listOf(0.3, 0.9), List(179) { 16.666 })
         assertEquals(10.0, render.drawFps, 0.0)
@@ -94,7 +110,7 @@ class BenchmarkTests {
             override fun close() = Unit
         }
         var result: org.json.JSONObject? = null
-        val runner = BenchmarkRunner(activity, FrameLayout(activity), listOf(failed("readable"), failed("official")), DirectExecutor())
+        val runner = BenchmarkRunner(activity, FrameLayout(activity), listOf(failed("svga-next"), failed("official")), DirectExecutor())
         runner.run(BenchmarkConfig("heartbeat.svga"), true, {}, { result = it.getOrThrow() })
         shadowOf(Looper.getMainLooper()).idle()
         assertTrue(checkNotNull(result).getBoolean("partial"))
@@ -109,7 +125,7 @@ class BenchmarkTests {
     }
 
     private class DelayedEngine : BenchmarkEngine {
-        override val id = "readable"
+        override val id = "svga-next"
         override val label = "test"
         var callback: ((Result<LoadedBenchmarkAnimation>) -> Unit)? = null
         var closed = 0

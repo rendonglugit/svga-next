@@ -9,6 +9,7 @@ import android.os.Looper
 import android.view.Choreographer
 import android.view.Gravity
 import android.widget.FrameLayout
+import android.widget.GridLayout
 import dev.svganext.runtime.CancelHandle
 import org.json.JSONArray
 import org.json.JSONObject
@@ -28,13 +29,14 @@ class BenchmarkRunner internal constructor(
     private val background: java.util.concurrent.ExecutorService,
 ) : AutoCloseable {
     constructor(activity: Activity, preview: FrameLayout) : this(activity, preview,
-        listOf(ReadableBenchmarkEngine(activity), OfficialBenchmarkEngine(activity)), Executors.newSingleThreadExecutor())
+        listOf(SvgaNextBenchmarkEngine(activity), OfficialBenchmarkEngine(activity)), Executors.newSingleThreadExecutor())
     private val handler = Handler(Looper.getMainLooper())
     private val active = AtomicBoolean(true)
     private var phase = 0
     private var pending: CancelHandle? = null
     private var held: LoadedBenchmarkAnimation? = null
     private var playback: BenchmarkPlayback? = null
+    private var extraPlaybacks: List<BenchmarkPlayback> = emptyList()
     private var recorder: DrawRecorder? = null
     private var frameCallback: Choreographer.FrameCallback? = null
     private lateinit var config: BenchmarkConfig
@@ -46,26 +48,42 @@ class BenchmarkRunner internal constructor(
     private var assetSha256 = ""
     private var engineOrder: List<BenchmarkEngine> = emptyList()
 
-    fun run(config: BenchmarkConfig, readableFirst: Boolean, progress: (String) -> Unit, completion: (Result<JSONObject>) -> Unit) {
+    fun run(config: BenchmarkConfig, svgaNextFirst: Boolean, progress: (String) -> Unit, completion: (Result<JSONObject>) -> Unit) {
         check(Looper.myLooper() == Looper.getMainLooper())
         check(!this::config.isInitialized) { "Each runner executes one comparison" }
         this.config = config; this.progress = progress; this.completion = completion
-        engineOrder = if (readableFirst) engines else engines.reversed()
-        progress("读取测试资源…")
-        background.execute {
-            val hash = runCatching {
-                val digest = MessageDigest.getInstance("SHA-256")
-                activity.assets.open(config.asset).use { stream ->
-                    val buffer = ByteArray(8192)
-                    var read = stream.read(buffer)
-                    while (read >= 0) { if (read > 0) digest.update(buffer, 0, read); read = stream.read(buffer) }
+        engineOrder = if (svgaNextFirst) engines else engines.reversed()
+        when (val source = config.source) {
+            is BenchmarkSource.Asset -> {
+                progress("读取测试资源…")
+                background.execute {
+                    val hash = runCatching {
+                        val digest = MessageDigest.getInstance("SHA-256")
+                        activity.assets.open(source.path).use { stream ->
+                            val buffer = ByteArray(8192)
+                            var read = stream.read(buffer)
+                            while (read >= 0) { if (read > 0) digest.update(buffer, 0, read); read = stream.read(buffer) }
+                        }
+                        digest.digest().joinToString("") { "%02x".format(it.toInt() and 255) }
+                    }
+                    handler.post {
+                        if (!active.get()) return@post
+                        hash.fold(onSuccess = { assetSha256 = it; prepareRun() }, onFailure = ::fail)
+                    }
                 }
-                digest.digest().joinToString("") { "%02x".format(it.toInt() and 255) }
             }
-            handler.post {
-                if (!active.get()) return@post
-                hash.fold(onSuccess = { assetSha256 = it; measureEngine(0) }, onFailure = ::fail)
+            is BenchmarkSource.Network -> {
+                assetSha256 = "network-url:${source.url}"
+                prepareRun()
             }
+        }
+    }
+
+    private fun prepareRun() {
+        progress("基准归一化：执行 GC…")
+        BenchmarkGcHelper.forceGcAndStabilize(background) {
+            if (!active.get()) return@forceGcAndStabilize
+            measureEngine(0)
         }
     }
 
@@ -73,11 +91,16 @@ class BenchmarkRunner internal constructor(
         if (!active.get()) return
         currentEngineIndex = index
         if (index == engineOrder.size) { finish(); return }
-        engines.forEach { it.clearCache() }
+        engines.forEach {
+            it.clearCache()
+            it.clearDiskCache()
+        }
         val engine = engineOrder[index]
-        progress("${engine.label} · 内核预热")
-        // Process snapshots are observations, not exact retained allocations; no forced GC.
-        snapshot { before ->
+        progress("${engine.label} · 深度 GC 归一化")
+        BenchmarkGcHelper.forceGcAndStabilize(background) { baseline ->
+            if (!active.get()) return@forceGcAndStabilize
+            val before = baseline
+            progress("${engine.label} · 内核预热")
             load(engine, repeated = false) { warm, _ ->
                 warm.close()
                 val kernel = ArrayList<Double>()
@@ -95,7 +118,7 @@ class BenchmarkRunner internal constructor(
                                     releasePlayback()
                                     measureRepeated(engine) { repeated ->
                                         reports.add(EngineMeasurements(engine.id, engine.label, fps, kernel.toList(), repeated,
-                                            rendering, estimate, engine.cachedBytes(), before, after).toJson().put("status", "complete"))
+                                            rendering, estimate, engine.cachedBytes(), before, after, config.scenario).toJson().put("status", "complete"))
                                         handler.post { measureEngine(index + 1) }
                                     }
                                 }
@@ -129,8 +152,8 @@ class BenchmarkRunner internal constructor(
         val token = ++phase
         val begin = System.nanoTime()
         var received = false
-        val timeout = Runnable { if (active.get() && token == phase && !received) fail(IllegalStateException("${engine.label} 加载超过 15 秒")) }
-        handler.postDelayed(timeout, 15_000)
+        val timeout = Runnable { if (active.get() && token == phase && !received) fail(IllegalStateException("${engine.label} 加载超过 30 秒")) }
+        handler.postDelayed(timeout, 30_000)
         val callback: (Result<LoadedBenchmarkAnimation>) -> Unit = callback@{ result ->
             check(Looper.myLooper() == Looper.getMainLooper())
             if (!active.get() || phase != token || received) { result.getOrNull()?.close(); return@callback }
@@ -147,14 +170,54 @@ class BenchmarkRunner internal constructor(
     }
 
     private fun render(engine: BenchmarkEngine, loaded: LoadedBenchmarkAnimation, done: (RenderMeasurements) -> Unit) {
-        progress("${engine.label} · 播放采样 ${config.playbackMillis / 1000.0} 秒")
+        progress("${engine.label} · [${config.scenario.label}] 播放采样 ${config.playbackMillis / 1000.0} 秒")
         val draws = DrawRecorder()
         recorder = draws
-        val video = loaded.createPlayback(activity, draws)
-        playback = video
         preview.removeAllViews()
-        preview.addView(video.view, FrameLayout.LayoutParams(config.width, config.height, Gravity.CENTER))
-        video.start()
+        val playbacks = ArrayList<BenchmarkPlayback>()
+
+        when (config.scenario) {
+            BenchmarkScenario.NORMAL -> {
+                val p = loaded.createPlayback(activity, draws)
+                playbacks.add(p)
+                preview.addView(p.view, FrameLayout.LayoutParams(config.width, config.height, Gravity.CENTER))
+                p.start()
+            }
+            BenchmarkScenario.FULLSCREEN -> {
+                val p = loaded.createPlayback(activity, draws)
+                playbacks.add(p)
+                preview.addView(p.view, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+                p.start()
+            }
+            BenchmarkScenario.DOWNSAMPLE_WIDGET -> {
+                val p = loaded.createPlayback(activity, draws)
+                playbacks.add(p)
+                preview.addView(p.view, FrameLayout.LayoutParams(config.width, config.height, Gravity.CENTER))
+                p.start()
+            }
+            BenchmarkScenario.LIST -> {
+                val grid = GridLayout(activity).apply {
+                    columnCount = 2
+                    rowCount = 3
+                }
+                preview.addView(grid, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+                for (i in 0 until 6) {
+                    val p = loaded.createPlayback(activity, draws)
+                    playbacks.add(p)
+                    val lp = GridLayout.LayoutParams().apply {
+                        width = 0
+                        height = 0
+                        columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f)
+                        rowSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f)
+                    }
+                    grid.addView(p.view, lp)
+                    p.start()
+                }
+            }
+        }
+        playback = playbacks.firstOrNull()
+        extraPlaybacks = playbacks.drop(1)
+
         // Exclude initial attach/layout/class initialization from the playback window.
         handler.postDelayed({
             if (!active.get()) return@postDelayed
@@ -189,23 +252,25 @@ class BenchmarkRunner internal constructor(
     }
 
     private fun finish() {
-        val data = JSONObject().put("schema", "svga-next-performance-v1")
+        val data = JSONObject().put("schema", "svga-next-performance-v2")
             .put("captured_at_utc", SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }.format(Date()))
             .put("device", JSONObject().put("model", Build.MODEL).put("manufacturer", Build.MANUFACTURER).put("sdk", Build.VERSION.SDK_INT))
             .put("debuggable", activity.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0)
-            .put("readable_version", "0.1.2").put("official_commit", "662d0dc11824e35a3f3fcd247f491efce2bf5ec5")
-            .put("asset", config.asset).put("asset_sha256", assetSha256).put("width_px", config.width).put("height_px", config.height)
+            .put("svga_next_version", "0.1.2").put("official_commit", "662d0dc11824e35a3f3fcd247f491efce2bf5ec5")
+            .put("asset", config.asset).put("asset_sha256", assetSha256)
+            .put("scenario", config.scenario.name).put("scenario_label", config.scenario.label)
+            .put("width_px", config.width).put("height_px", config.height)
             .put("warmup_per_workload", 1).put("samples", config.samples).put("playback_ms", config.playbackMillis)
             .put("engine_order", JSONArray(engineOrder.map { it.id })).put("engines", JSONArray(reports))
             .put("partial", reports.any { it.optString("status") != "complete" })
             .put("audio_policy", "Both public shared SoundManagers initialized before measurement; volume zero; preparation remains measured")
-            .put("definitions", JSONObject().put("kernel", "asset open to prepared main-thread callback; no parsed entity cache")
-                .put("repeat", "same asset and dimensions after one unmeasured load; Readable runtime cache vs upstream parser")
+            .put("definitions", JSONObject().put("kernel", "asset/URL decode to prepared main-thread callback; no parsed entity cache")
+                .put("repeat", "same source and dimensions after one unmeasured load; SVGA-Next runtime cache vs upstream parser")
                 .put("draw_fps", "actual View.onDraw calls per second; bounded by animation source FPS, not screen refresh")
                 .put("on_draw", "CPU recording time inside View.onDraw; excludes GPU/presentation")
                 .put("main_interval", "Choreographer callback intervals; not official FrameMetrics jank")
                 .put("resource_bytes", "bitmap allocation bytes plus retained encoded media; excludes object graph/native audio")
-                .put("memory", "same-process snapshots before warmup and after playback; not retained allocation or peak, no forced GC"))
+                .put("memory", "same-process snapshots before warmup and after playback; stabilized with pre-test GC"))
         completion(Result.success(data))
         close()
     }
@@ -234,6 +299,8 @@ class BenchmarkRunner internal constructor(
         frameCallback = null
         recorder?.cancel(); recorder = null
         playback?.close(); playback = null
+        extraPlaybacks.forEach { it.close() }
+        extraPlaybacks = emptyList()
         preview.removeAllViews()
         held?.close(); held = null
     }

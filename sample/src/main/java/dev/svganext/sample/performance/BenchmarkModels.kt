@@ -2,20 +2,115 @@
 package dev.svganext.sample.performance
 
 import android.os.Debug
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import org.json.JSONArray
 import org.json.JSONObject
+import java.net.URL
+import java.util.concurrent.Executors
 import kotlin.math.ceil
 
-data class BenchmarkConfig(val asset: String, val width: Int = 480, val height: Int = 270,
-                           val samples: Int = 5, val playbackMillis: Long = 3000) {
-    init {
-        require(asset in ASSETS)
-        require(width > 0 && height > 0)
-        require(samples in 3..20)
-        require(playbackMillis in 1500..10000)
+sealed class BenchmarkSource {
+    abstract val key: String
+    abstract val displayName: String
+
+    data class Asset(val path: String, val name: String = path) : BenchmarkSource() {
+        override val key: String = "asset:$path"
+        override val displayName: String = name
     }
-    companion object { val ASSETS = listOf("heartbeat.svga", "matteRect.svga", "Castle.svga") }
+
+    data class Network(val url: String, val name: String = url) : BenchmarkSource() {
+        init {
+            val parsed = URL(url)
+            require(parsed.protocol == "http" || parsed.protocol == "https") { "Only HTTP(S) URLs supported" }
+        }
+        override val key: String = "url:$url"
+        override val displayName: String = name
+    }
+
+    companion object {
+        val DEFAULT_SOURCES = listOf(
+            Network("https://cdn.jsdelivr.net/gh/yyued/SVGA-Samples@master/posche.svga", "官方网络 · 保时捷 (posche.svga)"),
+            Network("https://cdn.jsdelivr.net/gh/yyued/SVGA-Samples@master/kingset.svga", "官方网络 · 国王 (kingset.svga)"),
+            Network("https://cdn.jsdelivr.net/gh/yyued/SVGA-Samples@master/PinCoach.svga", "官方网络 · 教学 (PinCoach.svga)"),
+            Asset("heartbeat.svga", "本地 Asset · 心跳 (heartbeat)"),
+            Asset("matteRect.svga", "本地 Asset · 遮罩 (matteRect)"),
+            Asset("Castle.svga", "本地 Asset · 城堡 (Castle)")
+        )
+    }
+}
+
+enum class BenchmarkScenario(val label: String, val description: String) {
+    NORMAL("普通页面", "标准尺寸单 View 播放"),
+    FULLSCREEN("全屏", "全屏铺满绘制，测试画布吞吐与掉帧"),
+    LIST("列表复用", "多 View 并发播放与模拟列表滚动重绑"),
+    DOWNSAMPLE_WIDGET("大图小控件", "64×64 dp 小控件测试降采样解码")
+}
+
+data class BenchmarkConfig(
+    val source: BenchmarkSource,
+    val scenario: BenchmarkScenario = BenchmarkScenario.NORMAL,
+    val width: Int = 480,
+    val height: Int = 270,
+    val samples: Int = 5,
+    val playbackMillis: Long = 3000
+) {
+    val asset: String get() = when (val s = source) {
+        is BenchmarkSource.Asset -> s.path
+        is BenchmarkSource.Network -> s.url
+    }
+
+    constructor(
+        asset: String,
+        width: Int = 480,
+        height: Int = 270,
+        samples: Int = 5,
+        playbackMillis: Long = 3000
+    ) : this(
+        if (asset.startsWith("http://") || asset.startsWith("https://")) BenchmarkSource.Network(asset)
+        else {
+            require(asset in ASSETS) { "Unknown asset: $asset" }
+            BenchmarkSource.Asset(asset)
+        },
+        BenchmarkScenario.NORMAL,
+        width,
+        height,
+        samples,
+        playbackMillis
+    )
+
+    init {
+        require(width > 0 && height > 0) { "Dimensions must be positive" }
+        require(samples in 1..20) { "Samples must be between 1 and 20" }
+        require(playbackMillis in 1000..10000) { "Playback duration must be between 1000 and 10000 ms" }
+    }
+
+    companion object {
+        val ASSETS = listOf("heartbeat.svga", "matteRect.svga", "Castle.svga")
+    }
+}
+
+object BenchmarkGcHelper {
+    /** 深度 GC 归一化：多次清理 Finalizer 与执行 System.gc，并在主线程返回基准快照 */
+    fun forceGcAndStabilize(
+        executor: java.util.concurrent.Executor = Executors.newSingleThreadExecutor(),
+        onComplete: (MemorySnapshot) -> Unit
+    ) {
+        executor.execute {
+            for (i in 0 until 3) {
+                Runtime.getRuntime().runFinalization()
+                System.gc()
+                if (Looper.myLooper() != Looper.getMainLooper()) {
+                    try { Thread.sleep(20) } catch (_: InterruptedException) {}
+                }
+            }
+            val snapshot = MemorySnapshot.capture()
+            Handler(Looper.getMainLooper()).post {
+                onComplete(snapshot)
+            }
+        }
+    }
 }
 
 /** Nearest-rank p95; median interpolates the middle pair of an even sample count. */
@@ -81,8 +176,10 @@ class DrawRecorder {
 data class EngineMeasurements(val id: String, val label: String, val sourceFps: Int, val kernelMs: List<Double>,
                               val repeatedLoadMs: List<Double>, val render: RenderMeasurements,
                               val estimatedResourceBytes: Long, val cachedBytes: Long,
-                              val memoryBefore: MemorySnapshot, val memoryAfter: MemorySnapshot) {
+                              val memoryBefore: MemorySnapshot, val memoryAfter: MemorySnapshot,
+                              val scenario: BenchmarkScenario = BenchmarkScenario.NORMAL) {
     fun toJson() = JSONObject().put("id", id).put("label", label).put("source_fps", sourceFps)
+        .put("scenario", scenario.name)
         .put("kernel_parse_samples_ms", JSONArray(kernelMs)).put("kernel_parse_median_ms", BenchmarkStatistics.median(kernelMs))
         .put("kernel_parse_p95_ms", BenchmarkStatistics.p95(kernelMs)).put("repeat_load_samples_ms", JSONArray(repeatedLoadMs))
         .put("repeat_load_median_ms", BenchmarkStatistics.median(repeatedLoadMs)).put("repeat_load_p95_ms", BenchmarkStatistics.p95(repeatedLoadMs))
