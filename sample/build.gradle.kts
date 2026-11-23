@@ -20,6 +20,7 @@ dependencies {
     // 模拟存量项目：声明依赖官方库坐标！通过上方的 dependencySubstitution 自动被替换为 :svga-compat
     implementation("com.github.yyued:SVGAPlayer-Android:2.6.1")
     implementation(project(":benchmark-upstream"))
+    implementation("androidx.recyclerview:recyclerview:1.3.2")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.16.1")
 }
