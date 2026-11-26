@@ -31,17 +31,11 @@ sealed class SvgaSource {
     }
 }
 
-/** Dimensions are decoded pixel bounds. Zero/zero preserves the source resolution. */
-data class SvgaRequest(val source: SvgaSource, val width: Int = 0, val height: Int = 0) {
-    init {
-        require((width == 0 && height == 0) || (width > 0 && height > 0)) {
-            "Width and height must either both be positive or both be zero"
-        }
-    }
-
+/** Request describing an animation source to load and share in memory. */
+data class SvgaRequest(val source: SvgaSource) {
     /** File identity uses path, length and mtime; replace a file atomically when updating its content. */
     val cacheKey: String
-        get() = "${source.identity()}|${width}x$height"
+        get() = source.identity()
 }
 
 data class SvgaConfig(val memoryCacheBytes: Long = 32L * 1024 * 1024) {

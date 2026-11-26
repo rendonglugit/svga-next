@@ -95,9 +95,9 @@ class SvgaLoaderTest {
         assertEquals(listOf(video), disposed)
     }
 
-    @Test fun differentRequestedSizesAreNotCoalesced() {
-        loader.load(request.copy(width = 32, height = 32)) { leases.add(it.getOrThrow()) }
-        loader.load(request.copy(width = 256, height = 256)) { leases.add(it.getOrThrow()) }
+    @Test fun differentSourcesAreNotCoalesced() {
+        loader.load(request) { leases.add(it.getOrThrow()) }
+        loader.load(SvgaRequest(SvgaSource.Asset("other.svga"))) { leases.add(it.getOrThrow()) }
         assertEquals(2, decoder.calls.size)
     }
 

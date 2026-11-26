@@ -161,8 +161,10 @@ open class SVGAImageView @JvmOverloads constructor(
             callback?.onFinished()
             return
         }
-        val frameCount = mEndFrame.toLong() - mStartFrame + 1
-        val animator = ValueAnimator.ofInt(mStartFrame, mEndFrame)
+        val frameCount = (mEndFrame.toLong() - mStartFrame + 1L).coerceAtLeast(1L)
+        // Drive normalized progress [0, 1] across all frameCount slots so every frame gets an
+        // equal 1/FPS slice without compressing N frames into N-1 intervals or skipping the end frame.
+        val animator = ValueAnimator.ofFloat(0f, 1f)
         animator.interpolator = LinearInterpolator()
         animator.duration = (1000.0 * frameCount / videoItem.FPS / scale).toLong().coerceAtLeast(1)
         animator.repeatCount = if (loops <= 0) 99999 else loops - 1
@@ -198,7 +200,10 @@ open class SVGAImageView @JvmOverloads constructor(
 
     private fun onAnimatorUpdate(animator: ValueAnimator?) {
         val drawable = getSVGADrawable() ?: return
-        drawable.currentFrame = animator?.animatedValue as Int
+        val progress = (animator?.animatedValue as? Float)?.toDouble()?.coerceIn(0.0, 1.0) ?: return
+        val frameCount = (mEndFrame.toLong() - mStartFrame + 1L).coerceAtLeast(1L)
+        val frame = minOf(mEndFrame.toLong(), mStartFrame.toLong() + (progress * frameCount).toLong()).toInt()
+        drawable.currentFrame = frame
         val percentage = (drawable.currentFrame + 1).toDouble() / drawable.videoItem.frames.toDouble()
         callback?.onStep(drawable.currentFrame, percentage)
     }
@@ -274,7 +279,10 @@ open class SVGAImageView @JvmOverloads constructor(
         if (andPlay) {
             startAnimation()
             mAnimator?.let {
-                it.currentPlayTime = (Math.max(0.0f, Math.min(1.0f, (frame.toFloat() / drawable.videoItem.frames.toFloat()))) * it.duration).toLong()
+                val frameCount = (mEndFrame.toLong() - mStartFrame + 1L).coerceAtLeast(1L)
+                val offset = (frame.toLong() - mStartFrame).coerceIn(0L, frameCount - 1L)
+                val fraction = offset.toDouble() / frameCount.toDouble()
+                it.currentPlayTime = kotlin.math.ceil(fraction * it.duration).toLong().coerceIn(0L, it.duration)
             }
         }
     }

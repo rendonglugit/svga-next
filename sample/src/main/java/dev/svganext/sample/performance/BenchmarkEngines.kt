@@ -73,12 +73,14 @@ class SvgaNextBenchmarkEngine(private val context: Context) : BenchmarkEngine {
         }
     }
 
+    // repeatedLoad benchmarks SvgaLoader's full-resolution single-entity cache sharing per SvgaSource,
+    // whereas kernelLoad isolates raw SVGAParser decoding at the scenario's target frame size.
     override fun repeatedLoad(config: BenchmarkConfig, callback: (Result<LoadedBenchmarkAnimation>) -> Unit): CancelHandle {
         val runtimeSource = when (val s = config.source) {
             is BenchmarkSource.Asset -> SvgaSource.Asset(s.path)
             is BenchmarkSource.Network -> SvgaSource.Url(s.url)
         }
-        return loader.load(SvgaRequest(runtimeSource, config.width, config.height)) { result ->
+        return loader.load(SvgaRequest(runtimeSource)) { result ->
             callback(result.map { lease -> SvgaNextAnimation(lease.value, lease::close) })
         }
     }

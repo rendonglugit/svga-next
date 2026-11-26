@@ -40,6 +40,7 @@ class FullscreenPerformanceActivity : Activity() {
     private var drawCount = 0
     private var lastFpsTime = 0L
     private var currentFps = 0.0
+    private var currentSourceFps = 0
 
     private val assetUrl = "https://cdn.jsdelivr.net/gh/yyued/SVGA-Samples@master/posche.svga"
 
@@ -164,6 +165,10 @@ class FullscreenPerformanceActivity : Activity() {
         svgaNextPlayer = null
         officialPlayer?.let { root.removeView(it); it.stopAnimation(false); it.setImageDrawable(null) }
         officialPlayer = null
+        drawCount = 0
+        lastFpsTime = SystemClock.elapsedRealtime()
+        currentFps = 0.0
+        currentSourceFps = 0
 
         val dm = resources.displayMetrics
         val (w, h) = Pair(dm.widthPixels, dm.heightPixels)
@@ -187,9 +192,13 @@ class FullscreenPerformanceActivity : Activity() {
                 override fun onComplete(videoItem: SVGAVideoEntity) {
                     runOnUiThread {
                         if (svgaNextPlayer === player) {
+                            currentSourceFps = videoItem.FPS
+                            drawCount = 0
+                            lastFpsTime = SystemClock.elapsedRealtime()
+                            currentFps = 0.0
                             player.setVideoItem(videoItem)
                             player.startAnimation()
-                            statusText.text = "全屏 SVGA-Next 正在全速绘制 · 硬件加速: ${player.isHardwareAccelerated}"
+                            statusText.text = "全屏 SVGA-Next 正在全速绘制 · FPS: ${videoItem.FPS} · 硬件加速: ${player.isHardwareAccelerated}"
                         }
                     }
                 }
@@ -213,9 +222,13 @@ class FullscreenPerformanceActivity : Activity() {
                 override fun onComplete(videoItem: OfficialVideo) {
                     runOnUiThread {
                         if (officialPlayer === player) {
+                            currentSourceFps = videoItem.FPS
+                            drawCount = 0
+                            lastFpsTime = SystemClock.elapsedRealtime()
+                            currentFps = 0.0
                             player.setVideoItem(videoItem)
                             player.startAnimation()
-                            statusText.text = "全屏 官方 正在全速绘制 · 硬件加速: ${player.isHardwareAccelerated}"
+                            statusText.text = "全屏 官方 正在全速绘制 · FPS: ${videoItem.FPS} · 硬件加速: ${player.isHardwareAccelerated}"
                         }
                     }
                 }
@@ -230,7 +243,7 @@ class FullscreenPerformanceActivity : Activity() {
             override fun run() {
                 val now = SystemClock.elapsedRealtime()
                 val delta = now - lastFpsTime
-                if (delta >= 1000) {
+                if (delta >= 500) {
                     currentFps = drawCount * 1000.0 / delta
                     drawCount = 0
                     lastFpsTime = now
@@ -238,7 +251,12 @@ class FullscreenPerformanceActivity : Activity() {
                 val rt = Runtime.getRuntime()
                 val heapMiB = (rt.totalMemory() - rt.freeMemory()) / 1048576.0
                 val nativeMiB = Debug.getNativeHeapAllocatedSize() / 1048576.0
-                hudText.text = "⚡ 实时帧率: ${String.format(java.util.Locale.US, "%.1f", currentFps)} FPS  |  💾 Java堆: ${String.format(java.util.Locale.US, "%.1f", heapMiB)} MB  |  Native: ${String.format(java.util.Locale.US, "%.1f", nativeMiB)} MB"
+                val fpsText = if (currentSourceFps > 0) {
+                    "${String.format(java.util.Locale.US, "%.1f", currentFps)} / $currentSourceFps FPS"
+                } else {
+                    "${String.format(java.util.Locale.US, "%.1f", currentFps)} FPS"
+                }
+                hudText.text = "⚡ 实时绘制: $fpsText  |  💾 Java堆: ${String.format(java.util.Locale.US, "%.1f", heapMiB)} MB  |  Native: ${String.format(java.util.Locale.US, "%.1f", nativeMiB)} MB"
                 handler.postDelayed(this, 500)
             }
         }

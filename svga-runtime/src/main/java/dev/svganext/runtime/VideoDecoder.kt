@@ -15,7 +15,6 @@ internal class ParserVideoDecoder(context: Context) : VideoDecoder {
 
     override fun decode(request: SvgaRequest, complete: (Result<SVGAVideoEntity>) -> Unit): CancelHandle {
         val parser = SVGAParser(application)
-        parser.setFrameSize(request.width, request.height)
         val callback = object : SVGAParser.ParseCompletion {
             override fun onComplete(videoItem: SVGAVideoEntity) = complete(Result.success(videoItem))
             override fun onError() = complete(Result.failure(SvgaDecodeException(request.source)))

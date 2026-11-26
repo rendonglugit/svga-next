@@ -14,7 +14,6 @@ import android.widget.ScrollView
 import android.widget.TextView
 import dev.svganext.runtime.ManagedSvgaImageView
 import dev.svganext.runtime.SvgaLoader
-import dev.svganext.runtime.SvgaRequest
 import dev.svganext.runtime.SvgaSource
 
 /** Demo 首页与 Profiler 测试工作台入口 */

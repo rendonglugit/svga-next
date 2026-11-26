@@ -36,6 +36,12 @@ open class SVGADynamicEntity {
 
 
     internal var isTextDirty = false
+    internal val textVersion = java.util.concurrent.atomic.AtomicLong(0L)
+
+    private fun markTextDirty() {
+        isTextDirty = true
+        textVersion.incrementAndGet()
+    }
 
     fun setHidden(value: Boolean, forKey: String) {
         this.dynamicHidden.put(forKey, value)
@@ -47,7 +53,7 @@ open class SVGADynamicEntity {
 
     fun setDynamicImage(url: String, forKey: String) {
         val handler = android.os.Handler()
-        SVGAParser.threadPoolExecutor.execute {
+        SVGAParser.networkExecutor().execute {
             (URL(url).openConnection() as? HttpURLConnection)?.let {
                 try {
                     it.connectTimeout = 20 * 1000
@@ -72,18 +78,18 @@ open class SVGADynamicEntity {
     }
 
     fun setDynamicText(text: String, textPaint: TextPaint, forKey: String) {
-        this.isTextDirty = true
+        markTextDirty()
         this.dynamicText.put(forKey, text)
         this.dynamicTextPaint.put(forKey, textPaint)
     }
 
     fun setDynamicText(layoutText: StaticLayout, forKey: String) {
-        this.isTextDirty = true
+        markTextDirty()
         this.dynamicStaticLayoutText.put(forKey, layoutText)
     }
 
     fun setDynamicText(layoutText: BoringLayout, forKey: String) {
-        this.isTextDirty = true
+        markTextDirty()
         BoringLayout.isBoring(layoutText.text,layoutText.paint)?.let {
             this.dynamicBoringLayoutText.put(forKey,layoutText)
         }
@@ -138,7 +144,7 @@ open class SVGADynamicEntity {
     }
 
     fun clearDynamicObjects() {
-        this.isTextDirty = true
+        markTextDirty()
         this.dynamicHidden.clear()
         this.dynamicImage.clear()
         this.dynamicText.clear()

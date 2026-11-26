@@ -8,7 +8,7 @@
 | 按 Bitmap 实际字节计量 | estimatedMemoryBytes | 加入保留的 encoded bytes；仍非完整进程内存 |
 | 缓存淘汰不能破坏播放客户端 | 缓存仅关闭 owner lease | 活跃 client 可超过缓存预算 |
 | 请求身份和活动状态检查 | GenerationGate + Managed View 的绑定代次 | 旧结果释放，不安装到新绑定 |
-| 同资源请求复用 | loader in-flight key | key 包含采样尺寸；不是业务下载队列 |
+| 同资源请求复用 | loader in-flight key | 按 `source.identity()` 共享单份全分辨率实体；不是业务下载队列 |
 | attach / visibility 控制 | ManagedSvgaImageView | 释放自己的播放和资源引用 |
 | 核心库与业务接入分开 | core / player / runtime / sample | 不依赖具体应用的业务代码或私有组件 |
 | 按帧数组和原 protobuf 释放 | FloatArray(11) 打包仿射与布局 | 消除每帧 Matrix 与 SVGARect 分配，绘制时复用共享变换矩阵 |

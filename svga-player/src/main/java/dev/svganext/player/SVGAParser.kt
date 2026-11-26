@@ -12,7 +12,9 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.Executors
 import java.util.concurrent.ExecutorService
+import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
@@ -22,7 +24,7 @@ import java.util.zip.ZipInputStream
 /**
  * Created by PonyCui 16/6/18.
  */
-private val fileLocks = KeyedFileLocks()
+internal val fileLocks = KeyedFileLocks()
 
 class SVGAParser(context: Context?) {
     private var mContext = context?.applicationContext
@@ -63,7 +65,7 @@ class SVGAParser(context: Context?) {
                 synchronized(callbackLock) { cancelled.set(true) }
                 disconnect(connection.getAndSet(null))
             }
-            threadPoolExecutor.execute {
+            networkExecutor().execute {
                 var activeConnection: HttpURLConnection? = null
                 try {
                     if (cancelled.get()) return@execute
@@ -188,9 +190,33 @@ class SVGAParser(context: Context?) {
         private val threadNum = AtomicInteger(0)
         private var mShareParser = SVGAParser(null)
 
-        internal var threadPoolExecutor: ExecutorService = Executors.newFixedThreadPool(4) { r ->
-            Thread(r, "SVGAParser-Thread-${threadNum.getAndIncrement()}")
+        private fun createBoundedExecutor(
+            corePoolSize: Int,
+            maxPoolSize: Int,
+            prefix: String,
+        ): ThreadPoolExecutor = ThreadPoolExecutor(
+            corePoolSize,
+            maxPoolSize,
+            10L,
+            TimeUnit.SECONDS,
+            LinkedBlockingQueue()
+        ) { r ->
+            Thread(r, "$prefix-${threadNum.getAndIncrement()}")
+        }.apply {
+            allowCoreThreadTimeOut(true)
         }
+
+        private val defaultDecodeExecutor: ThreadPoolExecutor =
+            createBoundedExecutor(4, 4, "SVGAParser-Thread")
+
+        private val defaultNetworkExecutor: ThreadPoolExecutor =
+            createBoundedExecutor(4, 4, "SVGAParser-Network")
+
+        @Volatile
+        internal var threadPoolExecutor: ExecutorService = defaultDecodeExecutor
+
+        internal fun networkExecutor(): ExecutorService =
+            if (threadPoolExecutor === defaultDecodeExecutor) defaultNetworkExecutor else threadPoolExecutor
 
         fun setThreadPoolExecutor(executor: ThreadPoolExecutor) {
             threadPoolExecutor = executor
@@ -279,7 +305,9 @@ class SVGAParser(context: Context?) {
                 if (cancelled.get()) return@execute
                 try {
                     checkNotNull(mContext) { "SVGAParser context is not initialized" }
-                    val cached = fileLocks.read(key) { cachedUrlArtifact(key) }
+                    val cached = fileLocks.read(key) {
+                        cachedUrlArtifact(key)?.also(SVGACache::touch)
+                    }
                     if (cached != null) {
                         deliver(Result.success(cached))
                     } else if (!cancelled.get()) {
@@ -304,6 +332,8 @@ class SVGAParser(context: Context?) {
                                             if (cancelled.get()) throw java.util.concurrent.CancellationException()
                                             if (!hasBytes) throw IOException("Empty SVGA download")
                                         }
+                                        SVGACache.touch(file)
+                                        SVGACache.scheduleTrimIfNeeded()
                                     }
                                 }
                                 if (artifact != null) deliver(Result.success(artifact))
@@ -325,10 +355,15 @@ class SVGAParser(context: Context?) {
         }
     }
 
+    private fun hasValidCacheManifest(dir: File): Boolean =
+        dir.isDirectory && (File(dir, "movie.binary").isFile || File(dir, "movie.spec").isFile)
+
     private fun cachedUrlArtifact(key: String): File? {
         val folder = SVGACache.buildCacheDir(key)
-        return if (File(folder, "movie.binary").isFile || File(folder, "movie.spec").isFile) folder
-        else SVGACache.buildSvgaFile(key).takeIf { it.isFile && it.length() > 0 }
+        return when {
+            hasValidCacheManifest(folder) -> folder
+            else -> SVGACache.buildSvgaFile(key).takeIf { it.isFile && it.length() > 0 }
+        }
     }
 
     fun decodeFromURL(
@@ -401,7 +436,10 @@ class SVGAParser(context: Context?) {
             try {
                 LogUtils.info(TAG, "================ decode $alias from svga cachel file to entity ================")
                 val cachedBytes = fileLocks.read(cacheKey) {
-                    FileInputStream(SVGACache.buildSvgaFile(cacheKey)).use(::readAsBytes)
+                    SVGACache.buildSvgaFile(cacheKey).let { file ->
+                        SVGACache.touch(file)
+                        FileInputStream(file).use(::readAsBytes)
+                    }
                 }
                 run {
                     cachedBytes?.let { bytes ->
@@ -483,7 +521,8 @@ class SVGAParser(context: Context?) {
                     if (isZipFile(bytes)) {
                         LogUtils.info(TAG, "decode from zip file")
                         fileLocks.withLock(cacheKey) {
-                            if (!SVGACache.buildCacheDir(cacheKey).exists()) {
+                            val cacheDir = SVGACache.buildCacheDir(cacheKey)
+                            if (!hasValidCacheManifest(cacheDir)) {
                                 LogUtils.info(TAG, "no cached, prepare to unzip")
                                 ByteArrayInputStream(bytes).use { unzip(it, cacheKey) }
                                 LogUtils.info(TAG, "unzip success")
@@ -498,6 +537,8 @@ class SVGAParser(context: Context?) {
                                     SVGACache.buildSvgaFile(cacheKey).let { cacheFile ->
                                         try {
                                             publishCacheFile(cacheFile) { it.write(bytes) }
+                                            SVGACache.touch(cacheFile)
+                                            SVGACache.scheduleTrimIfNeeded()
                                         } catch (e: Exception) {
                                             LogUtils.error(TAG, "create cache file fail.", e)
                                         }
@@ -621,6 +662,8 @@ class SVGAParser(context: Context?) {
         }
     }
 
+    private class PreserveCacheValidationException(override val cause: Exception) : Exception(cause)
+
     private fun decodeFromCacheKey(
         cacheKey: String,
         callback: ParseCompletion?,
@@ -629,25 +672,76 @@ class SVGAParser(context: Context?) {
         targetSize: Pair<Int, Int>
     ) {
         try {
-            val videoItem = fileLocks.read(cacheKey) {
-                val cacheDir = SVGACache.buildCacheDir(cacheKey)
-                val binaryFile = File(cacheDir, "movie.binary")
-                val jsonFile = File(cacheDir, "movie.spec")
-                when {
-                    binaryFile.isFile -> FileInputStream(binaryFile).use {
-                        SVGAVideoEntity(MovieEntity.ADAPTER.decode(it), cacheDir,
-                            targetSize.first, targetSize.second)
+            val videoItem = try {
+                fileLocks.read(cacheKey) {
+                    decodeCachedDirectory(cacheKey, targetSize).also { item ->
+                        try {
+                            item.validateForPlayback()
+                        } catch (e: Exception) {
+                            val oom = item.decodingFailure is OutOfMemoryError
+                            item.clear()
+                            if (oom) throw PreserveCacheValidationException(e)
+                            throw e
+                        }
                     }
-                    jsonFile.isFile -> FileInputStream(jsonFile).use {
-                        SVGAVideoEntity(JSONObject(it.bufferedReader(Charsets.UTF_8).readText()), cacheDir,
-                            targetSize.first, targetSize.second)
-                    }
-                    else -> throw FileNotFoundException("SVGA cache has neither movie.binary nor movie.spec")
                 }
+            } catch (e: PreserveCacheValidationException) {
+                throw e.cause
+            } catch (e: Exception) {
+                clearCorruptCacheDirectoryIfInvalid(cacheKey, targetSize)
+                throw e
             }
             prepareForPlayback(videoItem, { invokeCompleteCallback(videoItem, callback, alias) }, playCallback)
         } catch (e: Exception) {
             invokeErrorCallback(e, callback, alias)
+        }
+    }
+
+    private fun decodeCachedDirectory(cacheKey: String, targetSize: Pair<Int, Int>): SVGAVideoEntity {
+        val cacheDir = SVGACache.buildCacheDir(cacheKey)
+        SVGACache.touch(cacheDir)
+        val binaryFile = File(cacheDir, "movie.binary")
+        val jsonFile = File(cacheDir, "movie.spec")
+        return when {
+            binaryFile.isFile -> FileInputStream(binaryFile).use {
+                SVGAVideoEntity(MovieEntity.ADAPTER.decode(it), cacheDir,
+                    targetSize.first, targetSize.second)
+            }
+            jsonFile.isFile -> FileInputStream(jsonFile).use {
+                SVGAVideoEntity(JSONObject(it.bufferedReader(Charsets.UTF_8).readText()), cacheDir,
+                    targetSize.first, targetSize.second)
+            }
+            else -> throw FileNotFoundException("SVGA cache has neither movie.binary nor movie.spec")
+        }
+    }
+
+    private fun clearCorruptCacheDirectoryIfInvalid(cacheKey: String, targetSize: Pair<Int, Int>) {
+        try {
+            fileLocks.withLock(cacheKey) {
+                val cacheDir = SVGACache.buildCacheDir(cacheKey)
+                if (!cacheDir.exists()) return@withLock
+                val rebuilt = try {
+                    decodeCachedDirectory(cacheKey, targetSize)
+                } catch (_: Exception) {
+                    SVGACache.clearDir(cacheDir.absolutePath)
+                    cacheDir.delete()
+                    return@withLock
+                }
+                try {
+                    rebuilt.validateForPlayback()
+                } catch (_: Exception) {
+                    val oom = rebuilt.decodingFailure is OutOfMemoryError
+                    rebuilt.clear()
+                    if (!oom) {
+                        SVGACache.clearDir(cacheDir.absolutePath)
+                        cacheDir.delete()
+                    }
+                    return@withLock
+                }
+                rebuilt.clear()
+            }
+        } catch (_: Exception) {
+            // Best-effort cache cleanup; preserve the original decode failure.
         }
     }
 
@@ -689,11 +783,19 @@ class SVGAParser(context: Context?) {
         return bytes.size > 4 && bytes[0].toInt() == 80 && bytes[1].toInt() == 75 && bytes[2].toInt() == 3 && bytes[3].toInt() == 4
     }
 
-    // 解压
+    // 解压到临时目录后原子发布，避免崩溃残留半截目录
     private fun unzip(inputStream: InputStream, cacheKey: String) {
         LogUtils.info(TAG, "================ unzip prepare ================")
         val cacheDir = SVGACache.buildCacheDir(cacheKey)
-        cacheDir.mkdirs()
+        val parentDir = cacheDir.absoluteFile.parentFile
+            ?: throw IOException("SVGA cache root directory is unavailable")
+        if (!parentDir.exists()) {
+            parentDir.mkdirs()
+        }
+        val stagingDir = File(parentDir, ".unzip-${cacheDir.name}-${System.nanoTime()}")
+        if (!stagingDir.mkdirs() && !stagingDir.isDirectory) {
+            throw IOException("Unable to create SVGA unzip staging directory")
+        }
         try {
             BufferedInputStream(inputStream).use {
                 ZipInputStream(it).use { zipInputStream ->
@@ -706,8 +808,8 @@ class SVGAParser(context: Context?) {
                         if (zipItem.name.contains("/")) {
                             continue
                         }
-                        val file = File(cacheDir, zipItem.name)
-                        ensureUnzipSafety(file, cacheDir.absolutePath)
+                        val file = File(stagingDir, zipItem.name)
+                        ensureUnzipSafety(file, stagingDir.absolutePath)
                         FileOutputStream(file).use { fileOutputStream ->
                             val buff = ByteArray(2048)
                             while (true) {
@@ -723,12 +825,28 @@ class SVGAParser(context: Context?) {
                     }
                 }
             }
+            if (cacheDir.exists() && !hasValidCacheManifest(cacheDir)) {
+                if (cacheDir.isDirectory) {
+                    SVGACache.clearDir(cacheDir.absolutePath)
+                }
+                cacheDir.delete()
+            }
+            if (!cacheDir.exists()) {
+                if (!stagingDir.renameTo(cacheDir)) {
+                    throw IOException("Unable to publish unzipped SVGA cache directory")
+                }
+                SVGACache.touch(cacheDir)
+                SVGACache.scheduleTrimIfNeeded()
+            }
         } catch (e: Exception) {
             LogUtils.error(TAG, "================ unzip error ================")
             LogUtils.error(TAG, "error", e)
-            SVGACache.clearDir(cacheDir.absolutePath)
-            cacheDir.delete()
             throw e
+        } finally {
+            if (stagingDir.exists()) {
+                SVGACache.clearDir(stagingDir.absolutePath)
+                stagingDir.delete()
+            }
         }
     }
 

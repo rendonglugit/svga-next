@@ -2,9 +2,13 @@
 package com.opensource.svgaplayer
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Color
+import android.os.Looper
 import com.opensource.svgaplayer.internal.SvgaInitProvider
 import dev.svganext.player.proto.MovieEntity
 import dev.svganext.player.proto.MovieParams
+import okio.ByteString.Companion.toByteString
 import org.junit.Assert.*
 import org.junit.Before
 import org.junit.Test
@@ -12,11 +16,23 @@ import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.LooperMode
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
 import java.io.File
+import java.util.UUID
+import java.util.concurrent.Executors
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
+import java.util.zip.DeflaterOutputStream
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
+@LooperMode(LooperMode.Mode.PAUSED)
 class SvgaCompatTest {
 
     private lateinit var context: Context
@@ -211,5 +227,64 @@ class SvgaCompatTest {
         val canvas = android.graphics.Canvas(bitmap)
         drawer.drawFrame(canvas, 0)
         entity.clear()
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun parserMemoryCacheUsesLegacyCacheKey() {
+        val executor = ThreadPoolExecutor(1, 1, 0L, TimeUnit.MILLISECONDS, LinkedBlockingQueue())
+        SVGAParser.setThreadPoolExecutor(executor)
+        try {
+            val pngBytes = ByteArrayOutputStream().use { out ->
+                val bmp = Bitmap.createBitmap(128, 64, Bitmap.Config.ARGB_8888)
+                bmp.eraseColor(Color.BLUE)
+                bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
+                bmp.recycle()
+                out.toByteArray()
+            }
+            val movie = MovieEntity.Builder()
+                .version("2.0")
+                .params(MovieParams.Builder().viewBoxWidth(128f).viewBoxHeight(64f).fps(20).frames(10).build())
+                .images(mapOf("img" to pngBytes.toByteString()))
+                .build()
+            val svgaBytes = ByteArrayOutputStream().use { out ->
+                DeflaterOutputStream(out).use { it.write(MovieEntity.ADAPTER.encode(movie)) }
+                out.toByteArray()
+            }
+
+            val parser = SVGAParser(context)
+            val cacheKey = "legacy-key-${UUID.randomUUID()}"
+            val results = mutableListOf<SVGAVideoEntity>()
+            val callback = object : SVGAParser.ParseCompletion {
+                override fun onComplete(videoItem: SVGAVideoEntity) {
+                    results.add(videoItem)
+                }
+
+                override fun onError() {
+                    fail("Unexpected parse error")
+                }
+            }
+
+            parser.setFrameSize(64, 32)
+            parser.decodeFromInputStream(ByteArrayInputStream(svgaBytes), cacheKey, callback, closeInputStream = true)
+            executor.submit {}.get(5, TimeUnit.SECONDS)
+            shadowOf(Looper.getMainLooper()).idle()
+
+            assertNotNull(SVGAActivitiesCache.instance.get(cacheKey))
+
+            // Second decode hits the un-suffixed legacy key directly in SVGAActivitiesCache.
+            parser.decodeFromInputStream(ByteArrayInputStream(svgaBytes), cacheKey, callback, closeInputStream = true)
+            shadowOf(Looper.getMainLooper()).idle()
+
+            assertEquals(2, results.size)
+            assertSame(results[0], results[1])
+            assertEquals(64, results[0].bitmaps.getValue("img").width)
+
+            SVGAActivitiesCache.instance.remove(cacheKey)
+            assertNull(SVGAActivitiesCache.instance.get(cacheKey))
+        } finally {
+            SVGAParser.setThreadPoolExecutor(Executors.newFixedThreadPool(4) as ThreadPoolExecutor)
+            executor.shutdownNow()
+        }
     }
 }

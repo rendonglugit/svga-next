@@ -12,14 +12,38 @@ internal class KeyedFileLocks {
 
     fun <T> read(key: String, block: () -> T): T = withAccess(key, false, block)
 
+    /** Runs [block] under an exclusive lock only when [key] currently has no active readers or writers. */
+    fun tryWithLockIfIdle(key: String, block: () -> Unit): Boolean {
+        val slot = synchronized(slots) {
+            if (slots.containsKey(key)) return false
+            Slot(users = 1).also { slots[key] = it }
+        }
+        val access = slot.lock.writeLock()
+        return runWithSlot(key, slot, access) {
+            block()
+            true
+        }
+    }
+
     private fun <T> withAccess(key: String, write: Boolean, block: () -> T): T {
         val slot = synchronized(slots) { slots.getOrPut(key) { Slot() }.also { it.users++ } }
         val access = if (write) slot.lock.writeLock() else slot.lock.readLock()
-        access.lock()
-        try {
-            return block()
+        return runWithSlot(key, slot, access, block)
+    }
+
+    private inline fun <T> runWithSlot(
+        key: String,
+        slot: Slot,
+        access: java.util.concurrent.locks.Lock,
+        block: () -> T,
+    ): T {
+        var locked = false
+        return try {
+            access.lock()
+            locked = true
+            block()
         } finally {
-            access.unlock()
+            if (locked) access.unlock()
             synchronized(slots) {
                 if (--slot.users == 0) slots.remove(key)
             }

@@ -101,9 +101,10 @@ open class SVGADrawable internal constructor(
         audioPlayback.stop()
     }
 
-    /** Clears this playback only. Its owner releases the entity after the final lease closes. */
+    /** Clears this playback and transient draw caches. Its owner releases the entity after the final lease closes. */
     fun clear() {
         stop()
+        drawer.clearTransientCaches()
         cleared = true
     }
 }

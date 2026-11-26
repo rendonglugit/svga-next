@@ -32,6 +32,7 @@ object SVGASoundManager {
     private var soundPool: SoundPool? = null
 
     private val lock = Any()
+    private val poolGeneration = java.util.concurrent.atomic.AtomicLong(0L)
 
     private val soundCallBackMap: MutableMap<Int, SVGASoundCallBack> = mutableMapOf()
     private val playbacks = WeakHashMap<SVGAAudioPlayback, Boolean>()
@@ -76,9 +77,10 @@ object SVGASoundManager {
         }
     }
 
-    /** Releases the pool and terminates pending loads; callers must dispose cached entities too. */
+    /** Releases the pool and terminates pending loads; increments pool generation for cached entities. */
     fun release() {
         val (pool, callbacks) = synchronized(lock) {
+            poolGeneration.incrementAndGet()
             val pool = soundPool
             soundPool = null
             val callbacks = soundCallBackMap.values.toList()
@@ -144,6 +146,12 @@ object SVGASoundManager {
         return soundPool != null
     }
 
+    internal fun currentGeneration(): Long = poolGeneration.get()
+
+    internal fun captureActivePoolGeneration(): Long? = synchronized(lock) {
+        if (soundPool != null) poolGeneration.get() else null
+    }
+
     private fun checkInit(): Boolean {
         val isInit = isInit()
         if (!isInit) {
@@ -167,15 +175,27 @@ object SVGASoundManager {
                       fd: FileDescriptor?,
                       offset: Long,
                       length: Long,
-                      priority: Int): Int {
-        if (!checkInit()) return -1
-
-        // Registration and native completion share a lock, so a fast completion cannot
-        // arrive before its callback is registered. Invoke callbacks outside that lock.
+                      priority: Int,
+                      expectedGeneration: Long? = null): Int {
+        // Check active pool & expected generation inside the lock so release()+init() cannot load
+        // a sample into a newer pool while the caller still tracks the prior generation.
+        var uninitialized = false
         val soundId = synchronized(lock) {
-            val id = soundPool?.load(fd, offset, length, priority) ?: 0
-            if (callBack != null && id > 0) soundCallBackMap[id] = callBack
-            id
+            val pool = soundPool
+            if (pool == null) {
+                uninitialized = true
+                -1
+            } else if (expectedGeneration != null && poolGeneration.get() != expectedGeneration) {
+                -1
+            } else {
+                val id = pool.load(fd, offset, length, priority)
+                if (callBack != null && id > 0) soundCallBackMap[id] = callBack
+                id
+            }
+        }
+        if (uninitialized) {
+            LogUtils.error(TAG, "soundPool is null, you need call init() !!!")
+            return -1
         }
         LogUtils.debug(TAG, "load soundId=$soundId callBack=$callBack")
         if (soundId <= 0) callBack?.onComplete(-1)
