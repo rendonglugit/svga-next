@@ -379,6 +379,17 @@ class PerformanceActivity : Activity() {
         if (!request.getBooleanExtra("benchmark_auto", false)) return
         request.removeExtra("benchmark_auto")
         cancel()
+        if (request.hasExtra("benchmark_svga_next_first")) {
+            svgaNextFirst = request.getBooleanExtra("benchmark_svga_next_first", true)
+        }
+        val scenarioKey = request.getStringExtra("benchmark_scenario")
+        if (!scenarioKey.isNullOrBlank()) {
+            val scenarioIdx = scenarios.indexOfFirst { it.name.equals(scenarioKey, ignoreCase = true) }
+            if (scenarioIdx >= 0) {
+                scenarioSpinner.setSelection(scenarioIdx)
+                updatePreviewContainerHeight()
+            }
+        }
         val assetKey = request.getStringExtra("benchmark_asset") ?: "heartbeat.svga"
         val found = sources.indexOfFirst { (it as? BenchmarkSource.Asset)?.path == assetKey }
         if (found >= 0) sourceSpinner.setSelection(found)
@@ -465,10 +476,18 @@ class PerformanceActivity : Activity() {
             val before = engine.getJSONObject("memory_before"); val after = engine.getJSONObject("memory_after")
             val pss = if (before.isNull("process_pss_bytes") || after.isNull("process_pss_bytes")) null
                       else (after.getLong("process_pss_bytes") - before.getLong("process_pss_bytes")) / 1048576.0
+            val scenarioName = engine.optString("scenario", data.optString("scenario", "NORMAL"))
+            val drawFps = playback.getDouble("draw_fps")
+            val sourceFps = engine.getInt("source_fps")
+            val fpsText = if (scenarioName == "LIST") {
+                "${format(drawFps / 6.0)}×6 / $sourceFps"
+            } else {
+                "${format(drawFps)} / $sourceFps"
+            }
             return mapOf(
                 "parse" to "${format(engine.getDouble("kernel_parse_median_ms"))} / ${format(engine.getDouble("kernel_parse_p95_ms"))}",
                 "repeat" to "${format(engine.getDouble("repeat_load_median_ms"))} / ${format(engine.getDouble("repeat_load_p95_ms"))}",
-                "fps" to "${format(playback.getDouble("draw_fps"))} / ${engine.getInt("source_fps")}",
+                "fps" to fpsText,
                 "draw" to format(playback.takeUnless { it.isNull("on_draw_p95_ms") }?.getDouble("on_draw_p95_ms")),
                 "interval" to format(playback.takeUnless { it.isNull("main_callback_interval_p95_ms") }?.getDouble("main_callback_interval_p95_ms")),
                 "resource" to format(engine.getLong("estimated_resource_bytes") / 1048576.0),

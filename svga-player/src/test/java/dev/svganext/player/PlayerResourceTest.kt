@@ -832,6 +832,568 @@ class PlayerResourceTest {
         entity.clear()
     }
 
+    @Test
+    fun corruptZipCacheDirectoryIsRemovedAndRecoversOnRetry() {
+        val context = RuntimeEnvironment.getApplication()
+        SVGACache.onCreate(context)
+        val cacheKey = "corrupt-zip-${UUID.randomUUID()}"
+        val cacheDir = SVGACache.buildCacheDir(cacheKey)
+        cacheDir.mkdirs()
+        java.io.File(cacheDir, "movie.binary").writeBytes(byteArrayOf(0x01, 0x02, 0x03))
+
+        val validZip = ByteArrayOutputStream().use { out ->
+            java.util.zip.ZipOutputStream(out).use { zip ->
+                zip.putNextEntry(java.util.zip.ZipEntry("movie.binary"))
+                zip.write(MovieEntity.ADAPTER.encode(movie(emptyMap())))
+                zip.closeEntry()
+            }
+            out.toByteArray()
+        }
+
+        val parser = SVGAParser(context)
+        var firstErrors = 0
+        parser.decodeFromInputStream(
+            ByteArrayInputStream(validZip),
+            cacheKey,
+            object : SVGAParser.ParseCompletion {
+                override fun onComplete(videoItem: SVGAVideoEntity) {
+                    fail("Corrupt cached movie.binary should fail first attempt")
+                }
+
+                override fun onError() {
+                    firstErrors++
+                }
+            },
+            closeInputStream = true
+        )
+        drain()
+        assertEquals(1, firstErrors)
+        assertFalse("Corrupt cache directory should be cleaned up", cacheDir.exists())
+
+        var recovered: SVGAVideoEntity? = null
+        parser.decodeFromInputStream(
+            ByteArrayInputStream(validZip),
+            cacheKey,
+            object : SVGAParser.ParseCompletion {
+                override fun onComplete(videoItem: SVGAVideoEntity) {
+                    recovered = videoItem
+                }
+
+                override fun onError() {
+                    fail("Retry after corrupt cache cleanup should succeed")
+                }
+            },
+            closeInputStream = true
+        )
+        drain()
+        assertNotNull(recovered)
+        assertTrue(cacheDir.exists())
+        recovered!!.clear()
+        SVGACache.clearDir(cacheDir.absolutePath)
+        cacheDir.delete()
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun preparedEntityReleasesMovieItemAndRetainsBitmapMemoryEstimate() {
+        val parser = SVGAParser(RuntimeEnvironment.getApplication())
+        val bytes = compressed(movie(mapOf("img" to png(32, 32).toByteString())))
+        var completed: SVGAVideoEntity? = null
+        parser.decodeFromInputStream(
+            ByteArrayInputStream(bytes),
+            "release-movie-${UUID.randomUUID()}",
+            object : SVGAParser.ParseCompletion {
+                override fun onComplete(videoItem: SVGAVideoEntity) {
+                    completed = videoItem
+                }
+
+                override fun onError() {
+                    fail("Unexpected parse error")
+                }
+            },
+            closeInputStream = true
+        )
+        drain()
+        val entity = checkNotNull(completed)
+        assertNull(entity.movieItem)
+        val bitmapBytes = entity.imageMap.getValue("img").allocationByteCount.toLong()
+        assertEquals(bitmapBytes, entity.estimatedMemoryBytes)
+        entity.clear()
+        assertEquals(0L, entity.estimatedMemoryBytes)
+    }
+
+    @Test
+    fun blockedNetworkDownloadsDoNotStarveDefaultDecodePool() {
+        SVGAParser.threadPoolExecutor = originalExecutor
+        val blockers = 4
+        val enteredNetwork = CountDownLatch(blockers)
+        val releaseNetwork = CountDownLatch(1)
+        val downloader = object : SVGAParser.FileDownloader() {
+            override fun resume(url: URL, complete: (InputStream) -> Unit, failure: (Exception) -> Unit): () -> Unit {
+                SVGAParser.networkExecutor().execute {
+                    enteredNetwork.countDown()
+                    releaseNetwork.await(10, TimeUnit.SECONDS)
+                }
+                return {}
+            }
+        }
+        val netParser = SVGAParser(RuntimeEnvironment.getApplication()).apply { fileDownloader = downloader }
+        try {
+            repeat(blockers) { index ->
+                netParser.decodeFromURL(URL("https://example.invalid/slow-$index-${UUID.randomUUID()}.svga"), null)
+            }
+            assertTrue(enteredNetwork.await(5, TimeUnit.SECONDS))
+
+            val localDecoded = CountDownLatch(1)
+            val localParser = SVGAParser(RuntimeEnvironment.getApplication())
+            localParser.decodeFromInputStream(
+                ByteArrayInputStream(compressed(movie(emptyMap()))),
+                "fast-local-${UUID.randomUUID()}",
+                object : SVGAParser.ParseCompletion {
+                    override fun onComplete(videoItem: SVGAVideoEntity) {
+                        videoItem.clear()
+                        localDecoded.countDown()
+                    }
+
+                    override fun onError() {
+                        fail("Local decode failed")
+                    }
+                },
+                closeInputStream = true
+            )
+            // Drive Robolectric's main looper on arrival so main-thread delivery doesn't wait behind blocked network threads.
+            val deadlineNanos = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+            while (!localDecoded.await(20, TimeUnit.MILLISECONDS)) {
+                shadowOf(Looper.getMainLooper()).idle()
+                if (System.nanoTime() > deadlineNanos) {
+                    fail("Local decode starved behind blocked network pool")
+                }
+            }
+        } finally {
+            releaseNetwork.countDown()
+            SVGAParser.setThreadPoolExecutor(executor)
+        }
+    }
+
+    @Test
+    fun failedZipExtractionCleansStagingDirectoryWithoutCreatingTargetCache() {
+        val context = RuntimeEnvironment.getApplication()
+        SVGACache.onCreate(context)
+        val cacheKey = "failed-zip-${UUID.randomUUID()}"
+        val cacheDir = SVGACache.buildCacheDir(cacheKey)
+        val rootDir = cacheDir.absoluteFile.parentFile!!
+        val fullZip = ByteArrayOutputStream().use { out ->
+            java.util.zip.ZipOutputStream(out).use { zip ->
+                zip.putNextEntry(java.util.zip.ZipEntry("movie.binary"))
+                zip.write(MovieEntity.ADAPTER.encode(movie(emptyMap())))
+                zip.closeEntry()
+            }
+            out.toByteArray()
+        }
+        // Preserve PK\x03\x04 ZIP header while truncating the archive before EOCD/valid stream end.
+        val truncatedZip = fullZip.copyOf(fullZip.size / 2)
+        val parser = SVGAParser(context)
+        var errors = 0
+        parser.decodeFromInputStream(
+            ByteArrayInputStream(truncatedZip),
+            cacheKey,
+            object : SVGAParser.ParseCompletion {
+                override fun onComplete(videoItem: SVGAVideoEntity) {
+                    fail("Truncated ZIP should fail extraction")
+                }
+
+                override fun onError() {
+                    errors++
+                }
+            },
+            closeInputStream = true
+        )
+        drain()
+        assertEquals(1, errors)
+        assertFalse(cacheDir.exists())
+        val leftoverStaging = rootDir.listFiles { file -> file.name.startsWith(".unzip-$cacheKey-") }
+        assertTrue(leftoverStaging == null || leftoverStaging.isEmpty())
+    }
+
+    @Test
+    fun diskLruTrimEvictsOldestIdleEntriesWhilePreservingLockedKeys() {
+        val context = RuntimeEnvironment.getApplication()
+        SVGACache.onCreate(context)
+        SVGACache.trimCache(0L)
+        val key1 = "lru-locked-${UUID.randomUUID()}"
+        val key2 = "lru-oldest-idle-${UUID.randomUUID()}"
+        val key3 = "lru-newest-${UUID.randomUUID()}"
+        val file1 = SVGACache.buildSvgaFile(key1).apply { writeBytes(ByteArray(200)); setLastModified(1_000L) }
+        val dir2 = SVGACache.buildCacheDir(key2).apply {
+            mkdirs()
+            resolve("movie.binary").writeBytes(ByteArray(300))
+            setLastModified(2_000L)
+        }
+        val file3 = SVGACache.buildSvgaFile(key3).apply { writeBytes(ByteArray(200)); setLastModified(3_000L) }
+        try {
+            fileLocks.read(key1) {
+                SVGACache.trimCache(targetBytes = 450L)
+                assertTrue("Locked key must not be evicted", file1.exists())
+                assertFalse("Oldest idle directory should be evicted", dir2.exists())
+                assertTrue("Newest entry should stay within budget", file3.exists())
+            }
+            SVGACache.trimCache(targetBytes = 250L)
+            assertFalse("Unlocked oldest key should be evicted once idle", file1.exists())
+            assertTrue(file3.exists())
+        } finally {
+            file1.delete()
+            SVGACache.clearDir(dir2.absolutePath)
+            dir2.delete()
+            file3.delete()
+        }
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun sharedDynamicEntityUpdatesBothDrawablesAndClearReleasesTransientBuffers() {
+        val dir = temporaryFolder.newFolder()
+        val transparentPng = ByteArrayOutputStream().use { out ->
+            val bmp = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888)
+            bmp.eraseColor(Color.TRANSPARENT)
+            bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
+            bmp.recycle()
+            out.toByteArray()
+        }
+        val opaqueMaskPng = png(64, 64)
+        val sprite = dev.svganext.player.proto.SpriteEntity.Builder()
+            .imageKey("banner")
+            .matteKey("mask.matte")
+            .frames(
+                listOf(
+                    FrameEntity.Builder()
+                        .alpha(1f)
+                        .clipPath("M 0 0 L 64 0 L 64 64 L 0 64 Z")
+                        .layout(Layout.Builder().x(0f).y(0f).width(64f).height(64f).build())
+                        .build()
+                )
+            )
+            .build()
+        val matteSprite = dev.svganext.player.proto.SpriteEntity.Builder()
+            .imageKey("mask.matte")
+            .frames(
+                listOf(
+                    FrameEntity.Builder()
+                        .alpha(1f)
+                        .layout(Layout.Builder().x(0f).y(0f).width(64f).height(64f).build())
+                        .build()
+                )
+            )
+            .build()
+        val entity = SVGAVideoEntity(
+            movie(mapOf("banner" to transparentPng.toByteString(), "mask" to opaqueMaskPng.toByteString()))
+                .newBuilder()
+                .params(MovieParams.Builder().viewBoxWidth(64f).viewBoxHeight(64f).frames(1).fps(20).build())
+                .sprites(listOf(matteSprite, sprite))
+                .build(),
+            dir
+        )
+        val dynamic = SVGADynamicEntity()
+        val redPaint = android.text.TextPaint().apply {
+            color = Color.RED
+            textSize = 48f
+            textAlign = android.graphics.Paint.Align.CENTER
+        }
+        dynamic.setDynamicText("M", redPaint, "banner")
+
+        val drawableA = SVGADrawable(entity, dynamic)
+        val drawableB = SVGADrawable(entity, dynamic)
+        val outA = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888)
+        val outB = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888)
+        val canvasA = Canvas(outA)
+        val canvasB = Canvas(outB)
+
+        fun hasDominantColor(bmp: Bitmap, blue: Boolean): Boolean {
+            for (y in 0 until bmp.height) {
+                for (x in 0 until bmp.width) {
+                    val px = bmp.getPixel(x, y)
+                    if (Color.alpha(px) > 100) {
+                        if (blue && Color.blue(px) > 200 && Color.red(px) < 50) return true
+                        if (!blue && Color.red(px) > 200 && Color.blue(px) < 50) return true
+                    }
+                }
+            }
+            return false
+        }
+
+        drawableA.drawFrame(canvasA, 0)
+        drawableB.drawFrame(canvasB, 0)
+        assertTrue(hasDominantColor(outA, blue = false))
+        assertTrue(hasDominantColor(outB, blue = false))
+
+        val bluePaint = android.text.TextPaint().apply {
+            color = Color.BLUE
+            textSize = 48f
+            textAlign = android.graphics.Paint.Align.CENTER
+        }
+        dynamic.setDynamicText("M", bluePaint, "banner")
+
+        outA.eraseColor(Color.TRANSPARENT)
+        outB.eraseColor(Color.TRANSPARENT)
+        drawableA.drawFrame(canvasA, 0)
+        drawableB.drawFrame(canvasB, 0)
+        assertTrue("First drawable should refresh text cache", hasDominantColor(outA, blue = true))
+        assertFalse(hasDominantColor(outA, blue = false))
+        assertTrue("Second drawable must also refresh text cache", hasDominantColor(outB, blue = true))
+        assertFalse(hasDominantColor(outB, blue = false))
+
+        drawableA.clear()
+        outA.eraseColor(Color.TRANSPARENT)
+        drawableA.drawFrame(canvasA, 0)
+        assertTrue("Drawable remains reusable after clear()", hasDominantColor(outA, blue = true))
+
+        outA.recycle()
+        outB.recycle()
+        entity.clear()
+    }
+
+    @Test
+    @Config(shadows = [AcceptingSoundPool::class])
+    fun soundManagerReleasePreventsStaleCachedEntityAudioCalls() {
+        SVGASoundManager.init()
+        val header = byteArrayOf(73, 68, 51, 0).toByteString()
+        val video = SVGAVideoEntity(
+            movie(mapOf("voice" to header), listOf(audio("voice", 10))),
+            temporaryFolder.newFolder()
+        )
+        var prepared = 0
+        video.prepare({ prepared++ }, null)
+        val poolField = SVGASoundManager::class.java.getDeclaredField("soundPool").apply { isAccessible = true }
+        val pool1 = poolField.get(SVGASoundManager) as SoundPool
+        shadowOf(pool1).notifyPathLoaded("sample-1", true)
+        assertEquals(1, prepared)
+        val genBefore = SVGASoundManager.currentGeneration()
+        assertEquals(genBefore, video.soundPoolGeneration)
+
+        SVGASoundManager.release()
+        SVGASoundManager.init()
+        assertNotEquals(genBefore, SVGASoundManager.currentGeneration())
+
+        val playback = SVGAAudioPlayback(video)
+        playback.onFrame(0)
+        playback.stop()
+        video.clear()
+    }
+
+    @Test
+    fun dynamicClickAreaComputesExactBoundsWithoutMatteAllocation() {
+        val btnPng = png(16, 16)
+        fun sprite(key: String, tx: Float, ty: Float) = dev.svganext.player.proto.SpriteEntity.Builder()
+            .imageKey(key)
+            .frames(
+                listOf(
+                    FrameEntity.Builder()
+                        .alpha(1f)
+                        .layout(Layout.Builder().x(0f).y(0f).width(16f).height(16f).build())
+                        .transform(dev.svganext.player.proto.Transform(1f, 0f, 0f, 1f, tx, ty))
+                        .build()
+                )
+            )
+            .build()
+
+        val entity = SVGAVideoEntity(
+            movie(mapOf("btnA" to btnPng.toByteString(), "btnB" to btnPng.toByteString()))
+                .newBuilder()
+                .params(MovieParams.Builder().viewBoxWidth(100f).viewBoxHeight(100f).frames(1).fps(20).build())
+                .sprites(listOf(sprite("btnA", 10f, 5f), sprite("btnB", 30f, 20f)))
+                .build(),
+            temporaryFolder.newFolder()
+        )
+        val dynamic = SVGADynamicEntity().apply {
+            setClickArea(listOf("btnA", "btnB"))
+        }
+        val drawable = SVGADrawable(entity, dynamic)
+        val out = Bitmap.createBitmap(100, 100, Bitmap.Config.ARGB_8888)
+        drawable.drawFrame(Canvas(out), 0)
+
+        assertArrayEquals(intArrayOf(10, 5, 26, 21), dynamic.mClickMap["btnA"])
+        assertArrayEquals(intArrayOf(30, 20, 46, 36), dynamic.mClickMap["btnB"])
+
+        out.recycle()
+        drawable.clear()
+        entity.clear()
+    }
+
+    @Test
+    fun normalizedFrameAnimatorGivesEveryFrameEqualTimeAndSupportsSeek() {
+        val context = RuntimeEnvironment.getApplication()
+        val view = SVGAImageView(context)
+        val video = SVGAVideoEntity(
+            movie(emptyMap()).newBuilder().params(
+                MovieParams.Builder().fps(30).frames(30).viewBoxWidth(64f).viewBoxHeight(64f).build()
+            ).build(),
+            temporaryFolder.newFolder()
+        )
+        view.setVideoItem(video)
+        view.loops = 1
+        val animatorField = SVGAImageView::class.java.getDeclaredField("mAnimator").apply { isAccessible = true }
+
+        view.startAnimation()
+        val animator = animatorField.get(view) as ValueAnimator
+        assertEquals(1000L, animator.duration)
+        val drawable = view.drawable as SVGADrawable
+
+        animator.currentPlayTime = 33L
+        assertEquals(0, drawable.currentFrame)
+        animator.currentPlayTime = 34L
+        assertEquals(1, drawable.currentFrame)
+        // Final frame 29 starts at 966.7ms and holds the full final 33.3ms slot.
+        animator.currentPlayTime = 967L
+        assertEquals(29, drawable.currentFrame)
+
+        view.stepToFrame(29, andPlay = true)
+        assertEquals(29, drawable.currentFrame)
+
+        view.stopAnimation(false)
+        view.startAnimation(null, reverse = true)
+        val reverseAnimator = animatorField.get(view) as ValueAnimator
+        reverseAnimator.currentPlayTime = 10L
+        assertEquals(29, drawable.currentFrame)
+        reverseAnimator.currentPlayTime = 980L
+        assertEquals(0, drawable.currentFrame)
+
+        view.clear()
+        video.clear()
+    }
+
+    @Test
+    @Config(shadows = [AcceptingSoundPool::class])
+    fun soundManagerLoadRejectsStaleGenerationAfterReleaseAndReinit() {
+        val file = temporaryFolder.newFile().apply { writeBytes(byteArrayOf(73, 68, 51, 0)) }
+        SVGASoundManager.init()
+        val capturedGen = SVGASoundManager.captureActivePoolGeneration()
+        assertNotNull(capturedGen)
+
+        SVGASoundManager.release()
+        SVGASoundManager.init()
+        assertNotEquals(capturedGen, SVGASoundManager.captureActivePoolGeneration())
+
+        var terminalStatus: Int? = null
+        FileInputStream(file).use { input ->
+            val sample = SVGASoundManager.load(
+                callBack = object : SVGASoundManager.SVGASoundCallBack {
+                    override fun onComplete(status: Int) { terminalStatus = status }
+                },
+                fd = input.fd,
+                offset = 0L,
+                length = file.length(),
+                priority = 1,
+                expectedGeneration = capturedGen
+            )
+            assertEquals(-1, sample)
+        }
+        assertEquals(-1, terminalStatus)
+        SVGASoundManager.release()
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun decodeFromUrlProbeIsReadOnlyAndCorruptPngDirectorySelfHeals() {
+        val context = RuntimeEnvironment.getApplication()
+        SVGACache.onCreate(context)
+        val url = URL("https://example.invalid/self-heal-${UUID.randomUUID()}.svga")
+        val cacheKey = SVGACache.buildCacheKey(url)
+        val cacheDir = SVGACache.buildCacheDir(cacheKey)
+        cacheDir.mkdirs()
+        // Seed a corrupt cache directory: valid movie.binary referencing a missing/corrupt PNG.
+        cacheDir.resolve("bad.png").writeBytes(byteArrayOf(0, 1, 2, 3))
+        val movieBytes = MovieEntity.ADAPTER.encode(
+            movie(mapOf("bad" to "bad.png".encodeUtf8()))
+        )
+        cacheDir.resolve("movie.binary").writeBytes(movieBytes)
+        val initialMtime = 12_345_000L
+        cacheDir.setLastModified(initialMtime)
+
+        val parser = SVGAParser(context)
+        // Caller-thread route probe in decodeFromURL must not perform synchronous touch/writes.
+        executor.execute { /* keep worker paused long enough to observe pre-worker mtime */ }
+        val latch = CountDownLatch(1)
+        executor.submit { latch.await(5, TimeUnit.SECONDS) }
+        var errors = 0
+        parser.decodeFromURL(url, object : SVGAParser.ParseCompletion {
+            override fun onComplete(videoItem: SVGAVideoEntity) = fail("Corrupt PNG cache should fail")
+            override fun onError() { errors++ }
+        })
+        assertEquals(initialMtime, cacheDir.lastModified())
+
+        latch.countDown()
+        drain()
+        assertEquals(1, errors)
+        assertFalse("Corrupt PNG cache directory should be removed for self-healing", cacheDir.exists())
+    }
+
+    @Test
+    fun unzipReplacesIncompleteDirectoryAndHandlesSlashedKeys() {
+        val context = RuntimeEnvironment.getApplication()
+        SVGACache.onCreate(context)
+        val cacheKey = "nested/${UUID.randomUUID()}"
+        val cacheDir = SVGACache.buildCacheDir(cacheKey)
+        // Incomplete existing directory without movie.binary or movie.spec.
+        cacheDir.mkdirs()
+        cacheDir.resolve("stale.tmp").writeBytes(byteArrayOf(1))
+
+        val validZip = ByteArrayOutputStream().use { out ->
+            java.util.zip.ZipOutputStream(out).use { zip ->
+                zip.putNextEntry(java.util.zip.ZipEntry("movie.binary"))
+                zip.write(MovieEntity.ADAPTER.encode(movie(emptyMap())))
+                zip.closeEntry()
+            }
+            out.toByteArray()
+        }
+        val parser = SVGAParser(context)
+        var completed: SVGAVideoEntity? = null
+        parser.decodeFromInputStream(
+            ByteArrayInputStream(validZip),
+            cacheKey,
+            object : SVGAParser.ParseCompletion {
+                override fun onComplete(videoItem: SVGAVideoEntity) { completed = videoItem }
+                override fun onError() = fail("Valid ZIP should replace incomplete cache directory")
+            },
+            closeInputStream = true
+        )
+        drain()
+        val entity = checkNotNull(completed)
+        assertTrue(cacheDir.resolve("movie.binary").isFile)
+        assertFalse(cacheDir.resolve("stale.tmp").exists())
+        val parentDir = cacheDir.absoluteFile.parentFile!!
+        val leftovers = parentDir.listFiles { f -> f.name.startsWith(".unzip-") }
+        assertTrue(leftovers == null || leftovers.isEmpty())
+        entity.clear()
+        SVGACache.clearDir(cacheDir.absolutePath)
+        cacheDir.delete()
+        parentDir.delete()
+    }
+
+    @Test
+    fun trimCacheZeroPreservesPendingAndLockedEntries() {
+        val context = RuntimeEnvironment.getApplication()
+        SVGACache.onCreate(context)
+        SVGACache.trimCache(0L)
+        val rootDir = SVGACache.buildSvgaFile("probe").parentFile!!
+        val pendingFile = java.io.File(rootDir, "active.svga.pending").apply { writeBytes(ByteArray(32)) }
+        val audioFile = SVGACache.buildAudioFile("sample-${UUID.randomUUID()}").apply { writeBytes(ByteArray(64)) }
+        val lockedKey = "locked-${UUID.randomUUID()}"
+        val lockedFile = SVGACache.buildSvgaFile(lockedKey).apply { writeBytes(ByteArray(64)) }
+        try {
+            fileLocks.read(lockedKey) {
+                SVGACache.trimCache(0L)
+                assertTrue("Pending staging file must survive trimCache(0)", pendingFile.exists())
+                assertTrue("Locked animation cache must survive trimCache(0)", lockedFile.exists())
+                assertFalse("Idle audio cache should be cleared when targetBytes is 0", audioFile.exists())
+            }
+            SVGACache.trimCache(0L)
+            assertFalse(lockedFile.exists())
+        } finally {
+            pendingFile.delete()
+            audioFile.delete()
+            lockedFile.delete()
+        }
+    }
+
     private fun compressed(movie: MovieEntity): ByteArray = ByteArrayOutputStream().use { output ->
         DeflaterOutputStream(output).use { it.write(MovieEntity.ADAPTER.encode(movie)) }
         output.toByteArray()

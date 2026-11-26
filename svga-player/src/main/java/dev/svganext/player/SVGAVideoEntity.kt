@@ -26,13 +26,12 @@ import kotlin.collections.ArrayList
 /**
  * Created by PonyCui on 16/6/18.
  */
-private val audioFileLock = Any()
-
 open class SVGAVideoEntity {
 
     private val TAG = "SVGAVideoEntity"
 
     var antiAlias = true
+    @Volatile
     var movieItem: MovieEntity? = null
 
     var videoSize = SVGARect(0.0, 0.0, 0.0, 0.0)
@@ -48,6 +47,7 @@ open class SVGAVideoEntity {
     internal var audioList: List<SVGAAudioEntity> = emptyList()
     internal var soundPool: SoundPool? = null
     internal var usesSharedSoundPool = false
+    internal var soundPoolGeneration = -1L
     internal var imageMap = HashMap<String, Bitmap>()
 
     /**
@@ -68,9 +68,10 @@ open class SVGAVideoEntity {
     internal var decodingFailure: Throwable? = null
 
     /**
-     * Cache weight: allocated bitmap storage plus encoded media payloads still retained in
-     * [movieItem]. It excludes JVM object graphs, GPU storage and SoundPool native buffers;
-     * this is a cache accounting estimate, not a measurement of total process memory.
+     * Cache weight: allocated bitmap storage plus any encoded media payloads still retained in
+     * [movieItem] prior to preparation completion. After [prepare] finishes, [movieItem] is
+     * released so retained cache entries no longer pin duplicate encoded payloads. This excludes
+     * JVM object graphs, GPU storage and SoundPool native buffers.
      */
     val estimatedMemoryBytes: Long
         get() = imageMap.values.sumOf { if (it.isRecycled) 0L else it.allocationByteCount.toLong() } +
@@ -103,6 +104,7 @@ open class SVGAVideoEntity {
         this.audioList = source.audioList
         this.soundPool = source.soundPool
         this.usesSharedSoundPool = source.usesSharedSoundPool
+        this.soundPoolGeneration = source.soundPoolGeneration
         this.imageMap = source.imageMap
         this.preparationStarted = source.preparationStarted
         this.prepared = source.prepared
@@ -191,6 +193,7 @@ open class SVGAVideoEntity {
         val callback = synchronized(preparationLock) {
             if (released || prepared) return
             prepared = true
+            movieItem = null
             val result = mCallback
             mCallback = null
             soundPool?.setOnLoadCompleteListener(null)
@@ -285,7 +288,9 @@ open class SVGAVideoEntity {
             completePreparation()
             return
         }
-        usesSharedSoundPool = SVGASoundManager.isInit()
+        val capturedGeneration = SVGASoundManager.captureActivePoolGeneration()
+        usesSharedSoundPool = capturedGeneration != null
+        soundPoolGeneration = capturedGeneration ?: -1L
         if (!usesSharedSoundPool) soundPool = generateSoundPool(entity)
         if (!usesSharedSoundPool && soundPool == null) {
             completePreparation()
@@ -315,9 +320,16 @@ open class SVGAVideoEntity {
                     val offset = (item.startTime.toDouble() / item.totalTime * length).toLong()
                     synchronized(preparationLock) {
                         val id = if (usesSharedSoundPool) {
-                            SVGASoundManager.load(object : SVGASoundManager.SVGASoundCallBack {
-                                override fun onComplete(status: Int) = onTerminal(status)
-                            }, input.fd, offset, length, 1)
+                            SVGASoundManager.load(
+                                callBack = object : SVGASoundManager.SVGASoundCallBack {
+                                    override fun onComplete(status: Int) = onTerminal(status)
+                                },
+                                fd = input.fd,
+                                offset = offset,
+                                length = length,
+                                priority = 1,
+                                expectedGeneration = soundPoolGeneration
+                            )
                         } else {
                             soundPool?.load(input.fd, offset, length, 1) ?: 0
                         }
@@ -340,11 +352,7 @@ open class SVGAVideoEntity {
             // Same audioKey in two movies may contain different bytes. Content identity avoids
             // reusing the other movie's sound sample and keeps cache filenames within the root.
             val file = SVGACache.buildAudioFile(data.sha256().hex())
-            synchronized(audioFileLock) {
-                if (!file.isFile || file.length() != data.size.toLong()) {
-                    FileOutputStream(file).use { it.write(data.toByteArray()) }
-                }
-            }
+            SVGACache.writeAudioFileIfMissing(file, data.toByteArray())
             files[key] = file
         }
         return files
@@ -379,9 +387,12 @@ open class SVGAVideoEntity {
     open fun clearAudioList() {
         synchronized(preparationLock) {
             if (usesSharedSoundPool) {
+                val activePool = soundPoolGeneration == SVGASoundManager.currentGeneration()
                 audioList.forEach { audio ->
-                    audio.soundID?.let { id ->
-                        try { SVGASoundManager.unload(id) } catch (_: Throwable) {}
+                    if (activePool) {
+                        audio.soundID?.let { id ->
+                            try { SVGASoundManager.unload(id) } catch (_: Throwable) {}
+                        }
                     }
                     audio.soundID = null
                 }
@@ -404,7 +415,7 @@ open class SVGAVideoEntity {
                 }
             }
             try {
-                if (usesSharedSoundPool) {
+                if (usesSharedSoundPool && soundPoolGeneration == SVGASoundManager.currentGeneration()) {
                     audioList.forEach { audio ->
                         audio.soundID?.let { id -> cleanup { SVGASoundManager.unload(id) } }
                     }

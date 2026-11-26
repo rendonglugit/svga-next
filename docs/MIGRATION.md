@@ -13,17 +13,17 @@
 
 官方 SVGAPlayer-Android 仓库（`com.opensource.svgaplayer`）已长期停更，在复杂业务场景（如直播间连击、多礼物飞屏、复杂动效列表）中存在多个长期痛点：
 
-1. **频繁分配与 GC 卡顿**：官方版本每帧为每个精灵分配独立的 `Matrix` 与 `SVGARect` 对象，高帧率动画下产生海量短命对象，触发频繁 GC。
-2. **全局文件大锁导致主线程卡死**：官方在磁盘 I/O 处使用了全局大锁（`synchronized(fileLock)`），同一时间多个动画解压或读取时相互阻塞，极易引发 ANR。
-3. **缓存损坏与半截文件**：官方写磁盘缓存没有原子发布机制，下载中途杀进程或网络中断会留下损坏的半截缓存，导致后续读取永久失败。
+1. **解析期海量小对象与 GC 压力**：官方版本在解析构造阶段为每一帧每个图层分配独立的 `Matrix`（含 native 内存）与 `SVGARect` 对象，且 `matte` 遮罩绘制存在逐帧重建位图缺陷，增加内存与 GC 频率。
+2. **全局文件大锁导致并发阻塞**：官方在磁盘解压处使用了全局大锁（`synchronized(fileLock)`）及无界缓存线程池，同一时间多个动画解压相互阻塞。
+3. **写盘未原子发布**：官方写 `.svga` 缓存文件没有原子发布机制，写盘中途强杀进程可能留下损坏的半截缓存。
 4. **共享资源与内存泄漏两难**：
-   - 多个 View 共享同一个 `SVGAVideoEntity` 时，若某个 View 退出时调用了 `videoEntity.clear()`，其他在播 View 会直接崩溃（`Canvas: trying to use a recycled bitmap`）。
-   - 若不手动清理，官方的静态缓存机制又极易引发进程内存暴涨与 OOM。
+   - 多个 View 共享同一个 `SVGAVideoEntity` 时，若某个 View 退出时调用了 `videoEntity.clear()`，底层会清空共享位图映射、图层列表与音频池，导致其他在播 View 瞬间黑屏/空白帧并丢失声音（部分二开加了 `recycle()` 的分支还会直接抛出 `recycled bitmap` 崩溃）。
+   - 若不手动清理，又极易引发重复解码开销或内存占用过高。
 
 **SVGA-Next 的核心收益**：
-- **`FloatArray(11)` 紧凑数据帧**：消除每帧矩阵与矩形对象分配，Canvas 绘制共享变换矩阵。
-- **细粒度 `KeyedFileLocks`**：不同资源解压互不阻塞，消除并发 I/O 瓶颈。
-- **临时文件原子发布（`publishCacheFile`）**：杜绝半截损坏缓存文件。
+- **`FloatArray(11)` 紧凑数据帧与 Matte 修复**：大幅削减解析期矩阵与矩形对象分配，并修复遮罩动画逐帧重建位图的问题。
+- **细粒度 `KeyedFileLocks`**：不同资源解压与文件读写互不阻塞，消除并发 I/O 瓶颈。
+- **临时文件原子发布（`publishCacheFile`）**：覆盖 `.svga` 单文件缓存发布（`prefetchToDisk` 与 `Type.FILE`），避免写盘半截残留。
 - **`ResourceLease` 共享租约与字节 LRU 缓存**：在播动画受活跃引用保护，退出时引用归零自动安全释放，彻底解耦 View 与资源的生命周期。
 
 ---
@@ -58,7 +58,7 @@ SVGA-Next 提供了三条迁移路径，业务可根据改动预算进行选择�
 【路线 0：svga-compat 极速平替】   【路线 A：渐进式内核替换】       【路线 B：现代 Runtime 架构】
 * 改动量：0 行代码、0 行 XML       * 改动量：极小（批量改包名）     * 改动量：中等（重构 View 与绑定）
 * 依赖：svga-compat                * 依赖：svga-player              * 依赖：svga-runtime
-* 适用：快速上线、闭源第三方 SDK   * 适用：不想引额外模块的自研项目 * 适用：新功能、复杂高频动效重构
+* 适用：快速上线、源码平滑迁移   * 适用：不想引额外模块的自研项目 * 适用：新功能、复杂高频动效重构
 * 特性：SafeClear、自动初始化      * 保留：原有 API 写法            * 彻底根治：内存泄漏与多 View 共享
 ```
 
@@ -66,7 +66,7 @@ SVGA-Next 提供了三条迁移路径，业务可根据改动预算进行选择�
 
 ### 路线 0：`svga-compat` 零代码修改极速平替（强烈推荐，首选方案）
 
-适用于希望在几分钟内无风险完成升级、不改动任何业务代码与布局文件、或存在硬编码旧包名的**第三方闭源 AAR SDK** 的项目。
+适用于希望快速完成源码级升级、不改动业务代码与 XML 布局文件的存量项目。
 
 #### 1. 配置 Gradle 依赖替换
 在工程根目录 `build.gradle.kts` 中配置依赖替换规则（Dependency Substitution）：
@@ -74,7 +74,7 @@ SVGA-Next 提供了三条迁移路径，业务可根据改动预算进行选择�
 configurations.all {
     resolutionStrategy.dependencySubstitution {
         substitute(module("com.github.yyued:SVGAPlayer-Android"))
-            .using(module("io.github.rendonglugit:svga-compat:0.1.2"))
+            .using(module("io.github.rendonglugit:svga-compat:0.1.3"))
             .because("0 行代码修改一键无感升级到 SVGA-Next 高性能内核")
     }
 }
@@ -83,14 +83,14 @@ configurations.all {
 或者直接引入依赖（若无传递依赖冲突）：
 ```kotlin
 dependencies {
-    implementation("io.github.rendonglugit:svga-compat:0.1.2")
+    implementation("io.github.rendonglugit:svga-compat:0.1.3")
 }
 ```
 
 #### 2. 无需任何代码改动！
 - **代码中**：继续使用 `import com.opensource.svgaplayer.*`，无需改动任何导入语句。
 - **XML 布局中**：继续使用 `<com.opensource.svgaplayer.SVGAImageView app:source="xxx.svga" />`，照常自动起播。
-- **第三方闭源 SDK**：闭源 SDK 内部对 `com.opensource.svgaplayer` 的所有调用透明重定向至 `svga-compat`。
+- **Java 静态与源码兼容**：常见 `com.opensource.svgaplayer.*` 业务代码无需改动即可迁移；官方 2.4.0 废弃的 `SVGAParser.parse(...)` 重载未保留。
 - **Safe-Clear 自动保护**：老业务在 `onDestroy` 里调用的 `videoItem.clear()`，若该实体仍有其他 View 正在播放，会被自动安全拦截，杜绝黑屏崩溃。
 - **自动初始化**：内置 `SvgaInitProvider` 在启动时完成音频与缓存配置，`Application` 零侵入。
 
@@ -106,7 +106,7 @@ dependencies {
 // build.gradle.kts
 dependencies {
     // 移除: implementation("com.github.yyued:SVGAPlayer-Android:x.x.x")
-    implementation("io.github.rendonglugit:svga-player:0.1.2")
+    implementation("io.github.rendonglugit:svga-player:0.1.3")
 }
 ```
 
@@ -141,7 +141,7 @@ dependencies {
 ```kotlin
 // build.gradle.kts
 dependencies {
-    implementation("io.github.rendonglugit:svga-runtime:0.1.2")
+    implementation("io.github.rendonglugit:svga-runtime:0.1.3")
 }
 ```
 
@@ -213,9 +213,7 @@ override fun onDestroy() {
 ```kotlin
 // 新版：通过 SvgaRequest 绑定全局 loader
 val request = SvgaRequest(
-    source = SvgaSource.Asset("gift.svga"),
-    width = 200.dp,  // 明确采样尺寸；传 0 为原始尺寸
-    height = 200.dp
+    source = SvgaSource.Asset("gift.svga")
 )
 
 // 动态图文替换（可选）
@@ -247,4 +245,4 @@ override fun onDestroy() {
 - [ ] **排查 XML 中的 `app:source`**：检查所有布局文件，若使用了 `ManagedSvgaImageView`，必须删除 `app:source` 并改在 Kotlin/Java 中调用 `view.bind()`。
 - [ ] **检查 `onFinished()` 业务逻辑**：确认业务回调中没有依赖“调用 `stopAnimation()` 时也会触发 `onFinished`”的旧版 Bug。
 - [ ] **确认音频初始化**：在 `Application.onCreate` 中已添加 `SVGASoundManager.init()`。
-- [ ] **检查采样尺寸一致性**：确认相同动画在不同页面请求的 `width/height` 是否尽量统一，避免因采样尺寸差异造成内存缓存重复。
+- [ ] **按需核对显式降采样调用**：`svga-runtime` 的 `SvgaRequest` 默认共享单份全分辨率实体；仅在直接使用 `svga-player` 的 `SVGAParser.setFrameSize` 时需要调用方自行管理独立采样实例。

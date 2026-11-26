@@ -2,7 +2,7 @@
 
 面向现代 Android 的下一代高性能、生命周期感知且无内存泄漏的 SVGA 播放与资源管理库。播放内核基于 Apache-2.0 官方 SVGAPlayer 深度重构；资源管理层独立实现共享引用租约（ResourceLease）、按字节计量的 LRU 缓存、并发请求合并（Request Coalescing）及 View 生命周期安全绑定。
 
-这是独立命名空间的首版工程（`0.1.2`），可与旧版 `com.opensource.svgaplayer` 并行接入。资源管理层不依赖其他应用的代码、资源或私有组件。
+这是独立命名空间的首版工程（`0.1.3`），可与旧版 `com.opensource.svgaplayer` 并行接入。资源管理层不依赖其他应用的代码、资源或私有组件。
 
 ## 从哪里开始读
 
@@ -19,14 +19,14 @@
 
 ## 首版能力
 
-- 同一资源及相同目标尺寸的请求合并，缓存命中返回独立 client lease。
+- 同一资源请求合并，缓存命中返回独立 client lease。
 - 缓存以估算资源字节计量，支持活跃引用保护（在播资源绝不因预算被强制逐出）与闲置条目按时效过期回收。
 - 帧数据扁平化：使用紧凑 `FloatArray(11)` 打包仿射参数与布局尺寸，消除解析阶段海量 `Matrix` 与 `SVGARect` 对象分配，绘制时复用共享变换矩阵。
-- 细粒度并发与可靠 I/O：引入分段读写锁 `KeyedFileLocks` 替代全局大锁，不同资源解压与读取互不阻塞；采用临时文件原子发布（`publishCacheFile`），杜绝半截损坏缓存。
+- 细粒度并发与可靠 I/O：引入分段读写锁 `KeyedFileLocks` 替代全局大锁，不同资源解压与读取互不阻塞；`prefetchToDisk` 与 `Type.FILE` 采用临时文件原子发布（`publishCacheFile`），减少半截损坏缓存风险。
 - 纯净的 URL 磁盘预取与在途请求合并：`prefetchToDisk` 仅预热磁盘，不预先分配位图或占用声音采样；同 URL 并发共享单次传输并支持独立取消。
 - View 重绑立即释放旧引用；隐藏或离开窗口时，已显示资源延后到主线程队列清理，快速恢复可零重载保留原播放对象。旧结果不能覆盖新绑定。
 - Drawable 的音频 stream ID 分开存放，两个 View 共享资源时可独立停止声音。
-- 保留官方的目标尺寸采样、matte、动态图片/文字/绘制能力和声音管理接口。
+- 保留官方内核的 `SVGAParser.setFrameSize` 单次采样解码、matte、动态图片/文字/绘制与声音管理接口；`svga-runtime` 默认按资源来源共享单份全分辨率实体。
 - JVM 单测验证引用和缓存行为，Android 单测验证加载/生命周期与播放内核；示例工程可生成 APK。
 
 缓存预算只约束缓存持有的资源，不是进程内存上限。正在播放的已淘汰资源仍然占用内存，直到最后一个 client lease 关闭。字节估算也不是 Java 对象、GPU 和 SoundPool native 内存的完整测量。
@@ -56,10 +56,10 @@
 
 ```kotlin
 // 方式 A（新项目推荐）：完整现代化运行时（包含租约所有权管理、请求合并、字节 LRU 缓存与生命周期感知的 Managed View）
-implementation("io.github.rendonglugit:svga-runtime:0.1.2")
+implementation("io.github.rendonglugit:svga-runtime:0.1.3")
 
 // 方式 B（存量项目极速平替）：官方旧版完全兼容层（保留 com.opensource.svgaplayer 包名、0 行代码修改、Safe-Clear 防崩、自动初始化）
-implementation("io.github.rendonglugit:svga-compat:0.1.2")
+implementation("io.github.rendonglugit:svga-compat:0.1.3")
 ```
 
 ---
@@ -116,11 +116,9 @@ class MainApplication : Application() {
 ```kotlin
 // 1. 构造请求
 // 支持 SvgaSource.Asset("path.svga")、SvgaSource.File(file)、SvgaSource.Url("https://...")
-// width/height 同时为 0 表示原始解码尺寸；同时大于 0 时启用下采样解码以节省内存
+// SvgaLoader / SvgaRequest 按资源身份共享单份全分辨率实体（需按特定尺寸单次采样时可直接使用 SVGAParser.setFrameSize）
 val request = SvgaRequest(
-    source = SvgaSource.Asset("heartbeat.svga"),
-    width = 200.dp,
-    height = 200.dp
+    source = SvgaSource.Asset("heartbeat.svga")
 )
 
 // 2. 配置监听回调（可选）
@@ -192,15 +190,15 @@ val cancelPrefetch = SVGAParser(context).prefetchToDisk(url) { result ->
 存量项目有两个迁移选择：**0 代码改动极速平替（`svga-compat`）** 或 **彻底现代化重构（`svga-runtime`）**。
 
 #### 路线 0：极速无感平替（强烈推荐，0 行代码与 XML 修改）
-* **依赖**：`io.github.rendonglugit:svga-compat:0.1.2`
-* **适用场景**：希望在几个小时内快速上线止血、不想重构几十个布局与业务类、或者项目集成了硬编码旧包名的**闭源第三方 SDK**。
+* **依赖**：`io.github.rendonglugit:svga-compat:0.1.3`
+* **适用场景**：希望快速上线止血、不想重构几十个布局与业务类的存量源码项目（注：`svga-compat` 定位为源码级平替，未重编译的闭源二进制 AAR 需另行验证字节码 ABI 兼容性）。
 * **接入方式**：
   在工程根 `build.gradle.kts` 中配置 Gradle 依赖替换规则（Dependency Substitution）：
   ```kotlin
   configurations.all {
       resolutionStrategy.dependencySubstitution {
           substitute(module("com.github.yyued:SVGAPlayer-Android"))
-              .using(module("io.github.rendonglugit:svga-compat:0.1.2"))
+              .using(module("io.github.rendonglugit:svga-compat:0.1.3"))
               .because("一键无感升级到 SVGA-Next 高性能内核")
       }
   }
@@ -217,13 +215,13 @@ val cancelPrefetch = SVGAParser(context).prefetchToDisk(url) { result ->
 ---
 
 #### 路线 A：源码级渐进替换（仅替换底层内核）
-* 依赖 `io.github.rendonglugit:svga-player:0.1.2`。
+* 依赖 `io.github.rendonglugit:svga-player:0.1.3`。
 * 将代码中的 `com.opensource.svgaplayer` 全局批量替换为 `dev.svganext.player`。
 * 保留原有的 `SVGAImageView` 与 `SVGAParser` 调用方式。
 * **局限**：依然保留手动的资源释放逻辑，无法自动享受多 View 共享安全租约与请求并发合并。
 
 #### 路线 B：全面升级 Runtime 架构（推荐用于新模块与深度重构）
-* 依赖 `io.github.rendonglugit:svga-runtime:0.1.2`。
+* 依赖 `io.github.rendonglugit:svga-runtime:0.1.3`。
 * 将 XML 中的 `SVGAImageView` 替换为 `ManagedSvgaImageView`，**并移除 XML 中的 `app:source`**，改用 `svgaView.bind(loader, request)`。
 * 引入全局 `SvgaLoader` 单例，彻底移除业务层原本调用的 `videoItem?.clear()`，所有权交给租约管理。
 * **收益**：从架构根源上消灭内存泄漏，支持直播间复杂动效多 View 共享相同解码资源。

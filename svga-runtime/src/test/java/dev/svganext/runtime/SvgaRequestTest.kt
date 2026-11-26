@@ -6,17 +6,12 @@ import org.junit.Test
 import java.io.File
 
 class SvgaRequestTest {
-    @Test fun sizesArePartOfMemoryIdentity() {
-        val source = SvgaSource.Asset("demo.svga")
-        assertNotEquals(SvgaRequest(source, 40, 40).cacheKey, SvgaRequest(source, 200, 200).cacheKey)
-        assertNotEquals(SvgaRequest(source).cacheKey, SvgaRequest(source, 200, 200).cacheKey)
-    }
-
-    @Test fun halfDefinedOrNegativeSizeIsRejected() {
-        val source = SvgaSource.Asset("demo.svga")
-        listOf(0 to 30, 30 to 0, -1 to -1, -1 to 30).forEach { (width, height) ->
-            assertThrows(IllegalArgumentException::class.java) { SvgaRequest(source, width, height) }
-        }
+    @Test fun sourceIdentityDefinesCacheKey() {
+        val assetA = SvgaRequest(SvgaSource.Asset("demo.svga"))
+        val assetACopy = SvgaRequest(SvgaSource.Asset("demo.svga"))
+        val assetB = SvgaRequest(SvgaSource.Asset("other.svga"))
+        assertEquals(assetA.cacheKey, assetACopy.cacheKey)
+        assertNotEquals(assetA.cacheKey, assetB.cacheKey)
     }
 
     @Test fun relativePathsAndNetworkProtocolsAreValidated() {

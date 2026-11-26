@@ -41,6 +41,7 @@ class NormalPerformanceActivity : Activity() {
     private var drawCount = 0
     private var lastFpsTime = 0L
     private var currentFps = 0.0
+    private var currentSourceFps = 0
 
     private val sources = listOf(
         BenchmarkSource.Network("https://cdn.jsdelivr.net/gh/yyued/SVGA-Samples@master/posche.svga", "官方网络 · 保时捷 (posche.svga)"),
@@ -197,6 +198,10 @@ class NormalPerformanceActivity : Activity() {
                 override fun onComplete(videoItem: SVGAVideoEntity) {
                     runOnUiThread {
                         if (svgaNextPlayer === player) {
+                            currentSourceFps = videoItem.FPS
+                            drawCount = 0
+                            lastFpsTime = SystemClock.elapsedRealtime()
+                            currentFps = 0.0
                             player.setVideoItem(videoItem)
                             player.startAnimation()
                             isPlaying = true
@@ -229,6 +234,10 @@ class NormalPerformanceActivity : Activity() {
                 override fun onComplete(videoItem: OfficialVideo) {
                     runOnUiThread {
                         if (officialPlayer === player) {
+                            currentSourceFps = videoItem.FPS
+                            drawCount = 0
+                            lastFpsTime = SystemClock.elapsedRealtime()
+                            currentFps = 0.0
                             player.setVideoItem(videoItem)
                             player.startAnimation()
                             isPlaying = true
@@ -269,6 +278,10 @@ class NormalPerformanceActivity : Activity() {
         officialPlayer?.setImageDrawable(null)
         officialPlayer = null
         container.removeAllViews()
+        drawCount = 0
+        lastFpsTime = SystemClock.elapsedRealtime()
+        currentFps = 0.0
+        currentSourceFps = 0
         isPlaying = false
         statusText.text = "状态：动画已完全销毁释放"
     }
@@ -279,7 +292,7 @@ class NormalPerformanceActivity : Activity() {
             override fun run() {
                 val now = SystemClock.elapsedRealtime()
                 val delta = now - lastFpsTime
-                if (delta >= 1000) {
+                if (delta >= 500) {
                     currentFps = drawCount * 1000.0 / delta
                     drawCount = 0
                     lastFpsTime = now
@@ -288,13 +301,18 @@ class NormalPerformanceActivity : Activity() {
                 val heapMiB = (rt.totalMemory() - rt.freeMemory()) / 1048576.0
                 val nativeMiB = Debug.getNativeHeapAllocatedSize() / 1048576.0
                 val engineName = if (isSvgaNext) "SVGA-Next" else "官方 SVGAPlayer"
+                val fpsText = if (currentSourceFps > 0) {
+                    "${String.format(java.util.Locale.US, "%.1f", currentFps)} / $currentSourceFps FPS"
+                } else {
+                    "${String.format(java.util.Locale.US, "%.1f", currentFps)} FPS"
+                }
                 hudText.text = "📊 [HUD 监测] 当前引擎: $engineName\n" +
-                        "⚡ 实际绘制: ${String.format(java.util.Locale.US, "%.1f", currentFps)} FPS\n" +
+                        "⚡ 实际绘制: $fpsText\n" +
                         "💾 Java 堆: ${String.format(java.util.Locale.US, "%.2f", heapMiB)} MiB  |  Native 显存: ${String.format(java.util.Locale.US, "%.2f", nativeMiB)} MiB"
-                handler.postDelayed(this, 600)
+                handler.postDelayed(this, 500)
             }
         }
-        handler.postDelayed(runnable, 600)
+        handler.postDelayed(runnable, 500)
     }
 
     override fun onDestroy() {

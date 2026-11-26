@@ -24,6 +24,8 @@ internal class SVGACanvasDrawer(
 
     private val sharedValues = ShareValues()
     private val drawTextCache: HashMap<String, Bitmap> = hashMapOf()
+    private val textShaderCache: HashMap<String, Pair<Bitmap, BitmapShader>> = hashMapOf()
+    private var lastTextVersion: Long = -1L
     private val pathCache = PathCache()
 
     private var beginIndexList: Array<Boolean>? = null
@@ -33,16 +35,24 @@ internal class SVGACanvasDrawer(
         drawFrame(canvas, frameIndex, scaleType, playAudio = true)
     }
 
+    fun clearTransientCaches() {
+        drawTextCache.clear()
+        textShaderCache.clear()
+        lastTextVersion = -1L
+        sharedValues.resetMatteBuffer()
+    }
+
     fun drawFrame(canvas: Canvas, frameIndex: Int, scaleType: ImageView.ScaleType, playAudio: Boolean) {
         super.drawFrame(canvas, frameIndex, scaleType)
         if (playAudio) {
             audioPlayback.onFrame(frameIndex)
         }
+        if (canvas.width <= 0 || canvas.height <= 0) return
         this.pathCache.onSizeChanged(canvas)
         val sprites = requestFrameSprites(frameIndex)
         // Filter null sprites
         if (sprites.count() <= 0) return
-        val matteSprites = mutableMapOf<String, SVGADrawerSprite>()
+        var matteSprites: HashMap<String, SVGADrawerSprite>? = null
         var saveID = -1
         beginIndexList = null
         endIndexList = null
@@ -67,7 +77,8 @@ internal class SVGACanvasDrawer(
                 }
                 /// Cache matte sprite
                 if (it.endsWith(".matte")) {
-                    matteSprites.put(it, svgaDrawerSprite)
+                    val cache = matteSprites ?: HashMap<String, SVGADrawerSprite>().also { matteSprites = it }
+                    cache[it] = svgaDrawerSprite
                     // Continue
                     return@forEachIndexed
                 }
@@ -87,7 +98,7 @@ internal class SVGACanvasDrawer(
             if (isMatteEnd(index, sprites)) {
                 if (saveID != -1) {
                     try {
-                        matteSprites[svgaDrawerSprite.matteKey]?.let { mask ->
+                        matteSprites?.get(svgaDrawerSprite.matteKey)?.let { mask ->
                             drawSprite(mask, sharedValues.shareMatteCanvas(canvas.width, canvas.height), frameIndex)
                             canvas.drawBitmap(sharedValues.sharedMatteBitmap(), 0f, 0f, sharedValues.shareMattePaint())
                         }
@@ -166,6 +177,8 @@ internal class SVGACanvasDrawer(
         return endIndexList?.get(spriteIndex) ?: false
     }
 
+    private val clickAreaMatrixValues = FloatArray(9)
+
     private fun shareFrameMatrix(transform: Matrix): Matrix {
         val matrix = this.sharedValues.sharedMatrix()
         matrix.postScale(scaleInfo.scaleFx, scaleInfo.scaleFy)
@@ -225,27 +238,35 @@ internal class SVGACanvasDrawer(
         }
         dynamicItem.dynamicIClickArea.let {
             it.get(imageKey)?.let { listener ->
-                val matrixArray = floatArrayOf(0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f)
+                val matrixArray = clickAreaMatrixValues
                 frameMatrix.getValues(matrixArray)
-                listener.onResponseArea(imageKey, matrixArray[2].toInt()
-                        , matrixArray[5].toInt()
-                        , (drawingBitmap.width * matrixArray[0] + matrixArray[2]).toInt()
-                        , (drawingBitmap.height * matrixArray[4] + matrixArray[5]).toInt())
+                val x0 = matrixArray[2].toInt()
+                val y0 = matrixArray[5].toInt()
+                val x1 = (drawingBitmap.width * matrixArray[0] + matrixArray[2]).toInt()
+                val y1 = (drawingBitmap.height * matrixArray[4] + matrixArray[5]).toInt()
+                listener.onResponseArea(imageKey, x0, y0, x1, y1)
             }
         }
         drawTextOnBitmap(canvas, drawingBitmap, sprite, frameMatrix)
     }
 
     private fun drawTextOnBitmap(canvas: Canvas, drawingBitmap: Bitmap, sprite: SVGADrawerSprite, frameMatrix: Matrix) {
-        if (dynamicItem.isTextDirty) {
+        val currentTextVersion = dynamicItem.textVersion.get()
+        if (lastTextVersion != currentTextVersion || dynamicItem.isTextDirty) {
             this.drawTextCache.clear()
+            this.textShaderCache.clear()
             dynamicItem.isTextDirty = false
+            lastTextVersion = currentTextVersion
         }
+        if (drawingBitmap.width <= 0 || drawingBitmap.height <= 0) return
         val imageKey = sprite.imageKey ?: return
+        val existingCached = drawTextCache[imageKey]?.takeIf {
+            !it.isRecycled && it.width == drawingBitmap.width && it.height == drawingBitmap.height
+        }
         var textBitmap: Bitmap? = null
         dynamicItem.dynamicText[imageKey]?.let { drawingText ->
             dynamicItem.dynamicTextPaint[imageKey]?.let { drawingTextPaint ->
-                drawTextCache[imageKey]?.let {
+                existingCached?.let {
                     textBitmap = it
                 } ?: kotlin.run {
                     val createdBitmap = Bitmap.createBitmap(drawingBitmap.width, drawingBitmap.height, Bitmap.Config.ARGB_8888)
@@ -264,7 +285,7 @@ internal class SVGACanvasDrawer(
         }
 
         dynamicItem.dynamicBoringLayoutText[imageKey]?.let {
-            drawTextCache[imageKey]?.let {
+            (textBitmap ?: existingCached)?.let {
                 textBitmap = it
             } ?: kotlin.run {
                 it.paint.isAntiAlias = true
@@ -279,7 +300,7 @@ internal class SVGACanvasDrawer(
         }
 
         dynamicItem.dynamicStaticLayoutText[imageKey]?.let {
-            drawTextCache[imageKey]?.let {
+            (textBitmap ?: existingCached)?.let {
                 textBitmap = it
             } ?: kotlin.run {
                 it.paint.isAntiAlias = true
@@ -317,7 +338,14 @@ internal class SVGACanvasDrawer(
                 canvas.save()
                 canvas.concat(frameMatrix)
                 canvas.clipRect(0, 0, drawingBitmap.width, drawingBitmap.height)
-                val bitmapShader = BitmapShader(textBitmap, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT)
+                val cachedShader = textShaderCache[imageKey]
+                val bitmapShader = if (cachedShader != null && cachedShader.first === textBitmap) {
+                    cachedShader.second
+                } else {
+                    BitmapShader(textBitmap, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT).also {
+                        textShaderCache[imageKey] = textBitmap to it
+                    }
+                }
                 paint.shader = bitmapShader
                 val path = this.sharedValues.sharedPath()
                 maskPath.buildPath(path)
@@ -484,7 +512,9 @@ internal class SVGACanvasDrawer(
             this[8] = 1f
         }
 
-        private val shareMattePaint = Paint()
+        private val shareMattePaint = Paint().apply {
+            setXfermode(PorterDuffXfermode(PorterDuff.Mode.DST_IN))
+        }
         private var shareMatteCanvas: Canvas? = null
         private var sharedMatteBitmap: Bitmap? = null
 
@@ -524,10 +554,7 @@ internal class SVGACanvasDrawer(
             return sharedFrameTransform
         }
 
-        fun shareMattePaint(): Paint {
-            shareMattePaint.setXfermode(PorterDuffXfermode(PorterDuff.Mode.DST_IN))
-            return shareMattePaint
-        }
+        fun shareMattePaint(): Paint = shareMattePaint
 
         fun sharedMatteBitmap(): Bitmap {
             return sharedMatteBitmap as Bitmap
@@ -543,6 +570,11 @@ internal class SVGACanvasDrawer(
             return requireNotNull(shareMatteCanvas).also {
                 it.drawColor(Color.TRANSPARENT, PorterDuff.Mode.CLEAR)
             }
+        }
+
+        fun resetMatteBuffer() {
+            shareMatteCanvas = null
+            sharedMatteBitmap = null
         }
     }
 

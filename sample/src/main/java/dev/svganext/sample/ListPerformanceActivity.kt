@@ -217,12 +217,12 @@ class ListPerformanceActivity : Activity() {
             holder.titleView.text = "Feed 礼物动画 Item #${position + 1}"
 
             if (isSvgaNext) {
-                holder.descView.text = "SVGA-Next · 共享内存租借，零冗余解码"
+                holder.descView.text = "SVGA-Next · SvgaLoader 全分辨率共享租约"
                 val loader = svgaNextLoader ?: return
-                val req = SvgaRequest(SvgaSource.Asset("heartbeat.svga"), dp(72), dp(72))
+                val req = SvgaRequest(SvgaSource.Asset("heartbeat.svga"))
                 holder.managedPlayer?.bind(loader, req)
             } else {
-                holder.descView.text = "官方 SVGAPlayer · 独立解析与分配 Bitmap"
+                holder.descView.text = "官方 SVGAPlayer · 独立降采样与分配 Bitmap"
                 val player = holder.officialPlayer ?: return
                 player.stopAnimation(false)
                 player.setImageDrawable(null)

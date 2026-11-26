@@ -14,7 +14,7 @@ import dev.svganext.core.ResourceLease
 import dev.svganext.player.SVGAVideoEntity
 
 /**
- * Loads prepared animations with size-aware caching and in-flight request sharing.
+ * Loads prepared animations with byte-sized caching and in-flight request sharing.
  *
  * Each successful callback receives its own lease and must close it after detaching
  * the drawable. Cache eviction and loader close never revoke delivered leases.

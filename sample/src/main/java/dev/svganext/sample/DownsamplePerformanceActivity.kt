@@ -95,8 +95,8 @@ class DownsamplePerformanceActivity : Activity() {
         cardSvgaNext.addView(svgaNextInfoText)
         body.addView(cardSvgaNext, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(12) })
 
-        // 卡片 2: 官方 SVGAPlayer (无降采样)
-        val cardOfficial = makeCard("🔵 官方 SVGAPlayer · 原始分辨率全量解码")
+        // 卡片 2: 官方 SVGAPlayer (默认未传 frameSize)
+        val cardOfficial = makeCard("🔵 官方 SVGAPlayer · 默认未传 frameSize（全量解码）")
         officialContainer = FrameLayout(this).apply {
             layoutParams = LinearLayout.LayoutParams(dp(64), dp(64)).apply { gravity = Gravity.CENTER_HORIZONTAL; topMargin = dp(8); bottomMargin = dp(8) }
             background = GradientDrawable().apply { setColor(Color.rgb(240, 245, 252)); setStroke(dp(1), Color.rgb(30, 144, 255)); cornerRadius = dp(4).toFloat() }
@@ -113,7 +113,7 @@ class DownsamplePerformanceActivity : Activity() {
                     "2. 点击 Memory 区域进入内存分析界面。\n" +
                     "3. 点击「Capture Heap Dump」转储堆内存。\n" +
                     "4. 在类列表搜索「android.graphics.Bitmap」并按 Native Size 或 Alloc Size 排序。\n" +
-                    "5. 您将清晰看到：SVGA-Next 生成的 Bitmap 像素尺寸极小（已根据 64dp 计算 inSampleSize 降采样），而官方加载了完整的超大 Bitmap，内存相差 10 倍以上！"
+                    "5. 您将清晰看到：按 64dp 降采样后的小尺寸 Bitmap 与默认未约束尺寸的全分辨率 Bitmap 之间的内存差距（显式单次降采样可直接在 SVGAParser 上调用 setFrameSize；SvgaLoader / ManagedSvgaImageView 统一按 SvgaSource 共享单份全分辨率实体，避免多尺寸缓存碎片与音频池重复加载）。"
             textSize = 11f
             setTextColor(Color.rgb(100, 115, 130))
             setPadding(dp(8), dp(8), dp(8), dp(8))
@@ -168,12 +168,11 @@ class DownsamplePerformanceActivity : Activity() {
             override fun onError() {}
         })
 
-        // 2. 官方 SVGAPlayer 加载 (原图)
+        // 2. 官方 SVGAPlayer 默认加载（未调用 setFrameSize 时的全分辨率对比）
         val oPlayer = OfficialView(this).apply { scaleType = ImageView.ScaleType.FIT_CENTER; loops = 0 }
         officialPlayer = oPlayer
         officialContainer.addView(oPlayer, FrameLayout.LayoutParams(-1, -1))
         val oParser = OfficialParser(this)
-        // 官方即使传入 frameSize，其 bitmap 解码仍持有高分辨率内存
         oParser.decodeFromAssets(assetName, object : OfficialParser.ParseCompletion {
             override fun onComplete(videoItem: OfficialVideo) {
                 runOnUiThread {

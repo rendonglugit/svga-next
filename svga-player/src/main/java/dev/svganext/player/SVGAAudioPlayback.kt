@@ -81,30 +81,37 @@ internal class SVGAAudioPlayback(
     fun setVolume(volume: Float) = streams.values.forEach { player.setVolume(it, volume) }
 
     private class EntityStreamPlayer(private val videoItem: SVGAVideoEntity) : StreamPlayer {
+        private fun isSharedPoolActive(): Boolean =
+            videoItem.usesSharedSoundPool && videoItem.soundPoolGeneration == SVGASoundManager.currentGeneration()
+
         override fun play(sampleId: Int): Int = if (videoItem.usesSharedSoundPool) {
-            SVGASoundManager.play(sampleId)
+            if (isSharedPoolActive()) SVGASoundManager.play(sampleId) else 0
         } else {
             videoItem.soundPool?.play(sampleId, 1f, 1f, 1, 0, 1f) ?: 0
         }
 
         override fun stop(streamId: Int) {
-            if (videoItem.usesSharedSoundPool) SVGASoundManager.stop(streamId)
-            else videoItem.soundPool?.stop(streamId)
+            if (videoItem.usesSharedSoundPool) {
+                if (isSharedPoolActive()) SVGASoundManager.stop(streamId)
+            } else videoItem.soundPool?.stop(streamId)
         }
 
         override fun pause(streamId: Int) {
-            if (videoItem.usesSharedSoundPool) SVGASoundManager.pause(streamId)
-            else videoItem.soundPool?.pause(streamId)
+            if (videoItem.usesSharedSoundPool) {
+                if (isSharedPoolActive()) SVGASoundManager.pause(streamId)
+            } else videoItem.soundPool?.pause(streamId)
         }
 
         override fun resume(streamId: Int) {
-            if (videoItem.usesSharedSoundPool) SVGASoundManager.resume(streamId)
-            else videoItem.soundPool?.resume(streamId)
+            if (videoItem.usesSharedSoundPool) {
+                if (isSharedPoolActive()) SVGASoundManager.resume(streamId)
+            } else videoItem.soundPool?.resume(streamId)
         }
 
         override fun setVolume(streamId: Int, volume: Float) {
-            if (videoItem.usesSharedSoundPool) SVGASoundManager.setStreamVolume(streamId, volume)
-            else videoItem.soundPool?.setVolume(streamId, volume, volume)
+            if (videoItem.usesSharedSoundPool) {
+                if (isSharedPoolActive()) SVGASoundManager.setStreamVolume(streamId, volume)
+            } else videoItem.soundPool?.setVolume(streamId, volume, volume)
         }
     }
 }
