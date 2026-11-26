@@ -23,6 +23,8 @@ import dev.svganext.sample.performance.BenchmarkGcHelper
 import dev.svganext.upstream.SVGAImageView as OfficialView
 import dev.svganext.upstream.SVGAParser as OfficialParser
 import dev.svganext.upstream.SVGAVideoEntity as OfficialVideo
+import java.net.URL
+import java.util.Locale
 
 /** 专供 Android Studio Memory Profiler 监测列表快速滑动时的内存波动与 GC 频率 */
 class ListPerformanceActivity : Activity() {
@@ -33,8 +35,68 @@ class ListPerformanceActivity : Activity() {
     private lateinit var hudText: TextView
     private lateinit var btnSvgaNext: Button
     private lateinit var btnOfficial: Button
+    private lateinit var btnMode: Button
     private var svgaNextLoader: SvgaLoader? = null
     private val TOTAL_ITEM_COUNT = 30
+
+    enum class AlternateMode(val label: String, val shortDesc: String) {
+        ALL_ALTERNATING("4款动效交替 (3本地+1网络)", "心跳 ➔ 城堡 ➔ 遮罩 ➔ 保时捷 (网络)"),
+        LOCAL_ALTERNATING("3款本地交替 (心跳/城堡/遮罩)", "心跳 ➔ 城堡 ➔ 遮罩 (100% 离线)"),
+        SINGLE_HEARTBEAT("单一素材 (心跳基准)", "全部 30 个 Item 均为 heartbeat.svga")
+    }
+
+    data class FeedAnimationItem(
+        val name: String,
+        val desc: String,
+        val runtimeSource: SvgaSource,
+        val isNetwork: Boolean,
+        val pathOrUrl: String
+    )
+
+    companion object {
+        val ALL_ITEMS = listOf(
+            FeedAnimationItem(
+                name = "心跳动效",
+                desc = "本地 Asset · 音频与多层矢量变换",
+                runtimeSource = SvgaSource.Asset("heartbeat.svga"),
+                isNetwork = false,
+                pathOrUrl = "heartbeat.svga"
+            ),
+            FeedAnimationItem(
+                name = "城堡动效",
+                desc = "本地 Asset · 4.9MB 多Bitmap大图",
+                runtimeSource = SvgaSource.Asset("Castle.svga"),
+                isNetwork = false,
+                pathOrUrl = "Castle.svga"
+            ),
+            FeedAnimationItem(
+                name = "遮罩矩形",
+                desc = "本地 Asset · Matte 遮罩图层",
+                runtimeSource = SvgaSource.Asset("matteRect.svga"),
+                isNetwork = false,
+                pathOrUrl = "matteRect.svga"
+            ),
+            FeedAnimationItem(
+                name = "保时捷跑车",
+                desc = "网络 URL · 官方 Samples 动效",
+                runtimeSource = SvgaSource.Url("https://cdn.jsdelivr.net/gh/yyued/SVGA-Samples@master/posche.svga"),
+                isNetwork = true,
+                pathOrUrl = "https://cdn.jsdelivr.net/gh/yyued/SVGA-Samples@master/posche.svga"
+            )
+        )
+
+        val LOCAL_ITEMS = ALL_ITEMS.filter { !it.isNetwork }
+        val SINGLE_ITEMS = listOf(ALL_ITEMS.first())
+    }
+
+    private var currentMode = AlternateMode.ALL_ALTERNATING
+
+    private val currentItems: List<FeedAnimationItem>
+        get() = when (currentMode) {
+            AlternateMode.ALL_ALTERNATING -> ALL_ITEMS
+            AlternateMode.LOCAL_ALTERNATING -> LOCAL_ITEMS
+            AlternateMode.SINGLE_HEARTBEAT -> SINGLE_ITEMS
+        }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -53,7 +115,7 @@ class ListPerformanceActivity : Activity() {
         }
         header.addView(TextView(this).apply { text = "列表场景 · 快速滑动与复用测试"; textSize = 20f; setTextColor(Color.rgb(24, 34, 52)) })
         header.addView(TextView(this).apply {
-            text = "30 个 Item 快速滚动。在 Android Studio Memory Profiler 中观测内存抖动与 GC 频率。"
+            text = "30 个 Item 快速滚动。在 Android Studio Memory Profiler 中观测多动效交替加载时的内存抖动与 GC 频率。"
             textSize = 12f
             setTextColor(Color.rgb(100, 110, 125))
         })
@@ -75,6 +137,13 @@ class ListPerformanceActivity : Activity() {
         engineRow.addView(btnSvgaNext, LinearLayout.LayoutParams(0, dp(44), 1f))
         engineRow.addView(btnOfficial, LinearLayout.LayoutParams(0, dp(44), 1f))
         header.addView(engineRow)
+
+        // 模式切换行
+        btnMode = Button(this).apply {
+            textSize = 11f
+            setOnClickListener { toggleMode() }
+        }
+        header.addView(btnMode, LinearLayout.LayoutParams(-1, dp(38)).apply { topMargin = dp(2); bottomMargin = dp(4) })
 
         val btnRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         btnRow.addView(Button(this).apply {
@@ -126,8 +195,25 @@ class ListPerformanceActivity : Activity() {
 
         setContentView(root)
         updateButtonStyles()
+        updateModeButtonText()
         startHudLoop()
         bindAdapter()
+    }
+
+    private fun toggleMode() {
+        currentMode = when (currentMode) {
+            AlternateMode.ALL_ALTERNATING -> AlternateMode.LOCAL_ALTERNATING
+            AlternateMode.LOCAL_ALTERNATING -> AlternateMode.SINGLE_HEARTBEAT
+            AlternateMode.SINGLE_HEARTBEAT -> AlternateMode.ALL_ALTERNATING
+        }
+        updateModeButtonText()
+        Log.i(LOG_TAG, ">>> LIST_MODE_CHANGED: ${currentMode.name} <<<")
+        Toast.makeText(this, "素材模式已切换: ${currentMode.label}", Toast.LENGTH_SHORT).show()
+        bindAdapter()
+    }
+
+    private fun updateModeButtonText() {
+        btnMode.text = "🔄 ${currentMode.label} (点击切换)"
     }
 
     private fun switchEngine(svgaNext: Boolean) {
@@ -167,7 +253,8 @@ class ListPerformanceActivity : Activity() {
         val titleView: TextView,
         val descView: TextView,
         val managedPlayer: ManagedSvgaImageView?,
-        val officialPlayer: OfficialView?
+        val officialPlayer: OfficialView?,
+        var officialCancel: (() -> Unit)? = null
     ) : RecyclerView.ViewHolder(view)
 
     private inner class ListAdapter : RecyclerView.Adapter<ItemHolder>() {
@@ -214,36 +301,50 @@ class ListPerformanceActivity : Activity() {
         }
 
         override fun onBindViewHolder(holder: ItemHolder, position: Int) {
-            holder.titleView.text = "Feed 礼物动画 Item #${position + 1}"
+            val items = currentItems
+            val item = items[position % items.size]
+            holder.titleView.text = "Item #${position + 1} · ${item.name}"
 
             if (isSvgaNext) {
-                holder.descView.text = "SVGA-Next · SvgaLoader 全分辨率共享租约"
+                holder.descView.text = "SVGA-Next · ${item.desc}"
                 val loader = svgaNextLoader ?: return
-                val req = SvgaRequest(SvgaSource.Asset("heartbeat.svga"))
+                val req = SvgaRequest(item.runtimeSource)
                 holder.managedPlayer?.bind(loader, req)
             } else {
-                holder.descView.text = "官方 SVGAPlayer · 独立降采样与分配 Bitmap"
+                holder.descView.text = "官方 · ${item.desc}"
                 val player = holder.officialPlayer ?: return
+                holder.officialCancel?.invoke()
+                holder.officialCancel = null
                 player.stopAnimation(false)
                 player.setImageDrawable(null)
                 val parser = OfficialParser(this@ListPerformanceActivity)
                 parser.setFrameSize(dp(72), dp(72))
-                parser.decodeFromAssets("heartbeat.svga", object : OfficialParser.ParseCompletion {
+                val targetPosition = position
+                val completion = object : OfficialParser.ParseCompletion {
                     override fun onComplete(videoItem: OfficialVideo) {
                         runOnUiThread {
-                            if (holder.bindingAdapterPosition == position) {
+                            if (holder.bindingAdapterPosition == targetPosition) {
                                 player.setVideoItem(videoItem)
                                 player.startAnimation()
                             }
                         }
                     }
                     override fun onError() {}
-                })
+                }
+                if (item.isNetwork) {
+                    try {
+                        holder.officialCancel = parser.decodeFromURL(URL(item.pathOrUrl), completion)
+                    } catch (_: Exception) {}
+                } else {
+                    parser.decodeFromAssets(item.pathOrUrl, completion)
+                }
             }
         }
 
         override fun onViewRecycled(holder: ItemHolder) {
             holder.managedPlayer?.clearRequest()
+            holder.officialCancel?.invoke()
+            holder.officialCancel = null
             holder.officialPlayer?.stopAnimation(false)
             holder.officialPlayer?.setImageDrawable(null)
         }
@@ -262,7 +363,7 @@ class ListPerformanceActivity : Activity() {
                     "无内存缓存，每个 View 独立持有 Bitmap"
                 }
                 val engineLabel = if (isSvgaNext) "SVGA-Next (共享租借)" else "官方 (无缓存)"
-                hudText.text = "📊 当前: $engineLabel  |  $cacheInfo\n💾 Java堆: ${String.format(java.util.Locale.US, "%.1f", heapMiB)} MB  |  Native显存: ${String.format(java.util.Locale.US, "%.1f", nativeMiB)} MB"
+                hudText.text = "📊 当前: $engineLabel  |  模式: ${currentMode.shortDesc}\n$cacheInfo\n💾 Java堆: ${String.format(Locale.US, "%.1f", heapMiB)} MB  |  Native显存: ${String.format(Locale.US, "%.1f", nativeMiB)} MB"
                 handler.postDelayed(this, 500)
             }
         }
