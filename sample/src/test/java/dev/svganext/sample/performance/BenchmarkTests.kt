@@ -124,6 +124,17 @@ class BenchmarkTests {
         controller.pause().stop().destroy()
     }
 
+    @Test fun listPerformanceActivityInitializesAndTogglesAlternatingModes() {
+        val controller = Robolectric.buildActivity(dev.svganext.sample.ListPerformanceActivity::class.java).setup()
+        val activity = controller.get()
+        assertNotNull(activity)
+        assertEquals(3, dev.svganext.sample.ListPerformanceActivity.AlternateMode.values().size)
+        assertEquals(4, dev.svganext.sample.ListPerformanceActivity.ALL_ITEMS.size)
+        assertEquals(3, dev.svganext.sample.ListPerformanceActivity.LOCAL_ITEMS.size)
+        assertEquals(1, dev.svganext.sample.ListPerformanceActivity.SINGLE_ITEMS.size)
+        controller.pause().stop().destroy()
+    }
+
     private class DelayedEngine : BenchmarkEngine {
         override val id = "svga-next"
         override val label = "test"

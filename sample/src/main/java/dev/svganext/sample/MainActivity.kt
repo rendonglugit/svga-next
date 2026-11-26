@@ -91,7 +91,7 @@ class MainActivity : Activity() {
         }
         addNavBtn(sectionProfiler, "1. 普通页面 · 单 View 基准与控制", "单体无干扰环境，支持网络加载/GC/单步播放/释放销毁，测 CPU/Memory", NormalPerformanceActivity::class.java)
         addNavBtn(sectionProfiler, "2. 全屏大画幅 · 渲染吞吐与掉帧", "铺满 1080×2400 画布，专供 Android Studio GPU / HWUI 掉帧监测", FullscreenPerformanceActivity::class.java)
-        addNavBtn(sectionProfiler, "3. 列表滚动复用 · RecyclerView 实测", "30 个 Item 快速滑屏，对比共享租借 (平稳) vs 独立分配 (频繁 GC)", ListPerformanceActivity::class.java)
+        addNavBtn(sectionProfiler, "3. 列表滚动复用 · RecyclerView 实测", "30 个 Item 多动效交替轮播与快速滑屏，验证租约保护、代次取消与 GC 平稳性", ListPerformanceActivity::class.java)
         addNavBtn(sectionProfiler, "4. 大图小控件 · 目标尺寸降采样对比", "1080p 素材渲染进 64dp 控件，对比 Bitmap 内存 (差 15 倍以上)", DownsamplePerformanceActivity::class.java)
         body.addView(sectionProfiler, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(16) })
 
