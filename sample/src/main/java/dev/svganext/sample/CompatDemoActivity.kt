@@ -100,8 +100,8 @@ class CompatDemoActivity : Activity() {
             loadAsset("jojo_audio.svga")
         }
 
-        action("动态替换文字 (SVGADynamicEntity)") {
-            loadDynamicAsset("heartbeat.svga")
+        action("动态替换头像与昵称 (kingset.svga 官方)") {
+            loadDynamicAsset("kingset.svga")
         }
 
         action("📸 抽帧单帧到普通 ImageView (drawFrame)") {
@@ -193,23 +193,46 @@ class CompatDemoActivity : Activity() {
     }
 
     private fun loadDynamicAsset(assetName: String) {
-        statusText.text = "正在加载动态内容动画..."
+        statusText.text = "正在加载动态内容动画: $assetName..."
         SVGAParser.shareParser().decodeFromAssets(assetName, object : SVGAParser.ParseCompletion {
             override fun onComplete(videoItem: SVGAVideoEntity) {
                 currentEntity = videoItem
 
+                val avatar1 = createAvatar("红", Color.rgb(255, 105, 180), dp(70))
+                val avatar2 = createAvatar("张", Color.rgb(30, 144, 255), dp(70))
+
+                val isKingset = assetName.contains("kingset")
+                val avatarKey = if (isKingset) "99" else "avatar"
+                val nickKey = if (isKingset) "banner" else "nickname"
+
                 val dynamic1 = SVGADynamicEntity().apply {
-                    setDynamicText("Compat View 1", android.text.TextPaint().apply {
-                        color = Color.RED
-                        textSize = 28f
-                    }, "banner")
+                    setDynamicImage(avatar1, avatarKey)
+                    setDynamicText("仙女小红", android.text.TextPaint().apply {
+                        color = Color.rgb(255, 215, 0)
+                        textSize = dp(16).toFloat()
+                        isFakeBoldText = true
+                    }, nickKey)
+                    if (!isKingset) {
+                        setDynamicText("送出 浪漫跑车 🏎️", android.text.TextPaint().apply {
+                            color = Color.WHITE
+                            textSize = dp(11).toFloat()
+                        }, "message")
+                    }
                 }
 
                 val dynamic2 = SVGADynamicEntity().apply {
-                    setDynamicText("Compat View 2", android.text.TextPaint().apply {
-                        color = Color.BLUE
-                        textSize = 28f
-                    }, "banner")
+                    setDynamicImage(avatar2, avatarKey)
+                    setDynamicText("极客老张", android.text.TextPaint().apply {
+                        color = Color.rgb(0, 220, 255)
+                        textSize = dp(16).toFloat()
+                        isFakeBoldText = true
+                    }, nickKey)
+                    if (!isKingset) {
+                        setDynamicText("送出 超级火箭 🚀", android.text.TextPaint().apply {
+                            color = Color.WHITE
+                            textSize = dp(11).toFloat()
+                        }, "message")
+                    }
                 }
 
                 firstView.setVideoItem(videoItem, dynamic1)
@@ -218,13 +241,30 @@ class CompatDemoActivity : Activity() {
                 secondView.setVideoItem(videoItem, dynamic2)
                 secondView.startAnimation()
 
-                statusText.text = "状态：已绑定各自独立的 SVGADynamicEntity"
+                statusText.text = "状态：已使用 SVGADynamicEntity 成功替换两个 View 各自独立的头像 ($avatarKey) 与昵称 ($nickKey)！"
             }
 
             override fun onError() {
                 statusText.text = "状态：动态解析失败"
             }
         })
+    }
+
+    private fun createAvatar(text: String, bgFill: Int, size: Int): android.graphics.Bitmap {
+        val bmp = android.graphics.Bitmap.createBitmap(size, size, android.graphics.Bitmap.Config.ARGB_8888)
+        val canvas = android.graphics.Canvas(bmp)
+        val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+        val radius = size / 2f
+        paint.color = bgFill
+        canvas.drawCircle(radius, radius, radius, paint)
+        paint.color = Color.WHITE
+        paint.textSize = size * 0.5f
+        paint.textAlign = android.graphics.Paint.Align.CENTER
+        paint.typeface = android.graphics.Typeface.DEFAULT_BOLD
+        val fontMetrics = paint.fontMetrics
+        val baseline = radius - (fontMetrics.top + fontMetrics.bottom) / 2f
+        canvas.drawText(text, radius, baseline, paint)
+        return bmp
     }
 
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()

@@ -100,9 +100,10 @@ class MainActivity : Activity() {
         addNavBtn(sectionBenchmark, "5. 自动化测试与多指标综合对比报告", "顺序采样 5 轮内核耗时、绘制耗时、帧间隔与内存快照，支持 JSON 导出", PerformanceActivity::class.java)
         body.addView(sectionBenchmark, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(16) })
 
-        // ================= Section 3: 原有功能演示 =================
-        val sectionCompat = makeSection("📦 核心特性与存量兼容演示")
-        addNavBtn(sectionCompat, "6. 存量兼容模式 · svga-compat 演示", "无需改动业务代码，模拟零代码迁移官方 SVGAPlayer 存量工程", CompatDemoActivity::class.java)
+        // ================= Section 3: 核心特性与功能演示 =================
+        val sectionCompat = makeSection("📦 核心特性与功能演示")
+        addNavBtn(sectionCompat, "6. 动态元素替换 · 动态昵称与动态头像", "SVGADynamicEntity 文本/头像替换、热区点击、图层显隐与多 View 独占", DynamicDemoActivity::class.java)
+        addNavBtn(sectionCompat, "7. 存量兼容模式 · svga-compat 演示", "无需改动业务代码，模拟零代码迁移官方 SVGAPlayer 存量工程", CompatDemoActivity::class.java)
         body.addView(sectionCompat, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(16) })
 
         setContentView(scroll)
