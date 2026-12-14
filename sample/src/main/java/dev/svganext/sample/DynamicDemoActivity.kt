@@ -87,23 +87,37 @@ class DynamicDemoActivity : Activity() {
     private val dynamicEntity = SVGADynamicEntity()
 
     // 昵称承载模式
-    enum class NicknameMode(val label: String) {
-        IMAGE_AUTO_SHRINK("🖼️ 图片承载自适应缩小 (推荐 · SVIP永不丢失)"),
-        TEXT_PLAIN("✏️ 原生单行文本 (setDynamicText · 固定字号)"),
-        TEXT_STATIC_LAYOUT("🌈 原生 StaticLayout (富文本多样式)")
+    enum class NicknameMode(val zhLabel: String, val enLabel: String) {
+        IMAGE_AUTO_SHRINK(
+            "🖼️ 图片承载自适应缩小 (推荐 · SVIP永不丢失)",
+            "🖼️ Image Auto-Shrink (Recommended · Crisp SVIP)"
+        ),
+        TEXT_PLAIN(
+            "✏️ 原生单行文本 (setDynamicText · 固定字号)",
+            "✏️ Native Single-Line (setDynamicText · Fixed)"
+        ),
+        TEXT_STATIC_LAYOUT(
+            "🌈 原生 StaticLayout (富文本多样式)",
+            "🌈 Native StaticLayout (Rich Text)"
+        );
+
+        val label: String get() = SampleI18n.t(zhLabel, enLabel)
     }
 
     private var currentNicknameMode = NicknameMode.IMAGE_AUTO_SHRINK
 
     // SVIP 徽章等级
     enum class SvipOption(
-        val displayName: String,
+        val zhName: String,
+        val enName: String,
         val badgeConfig: SVGADynamicNickname.BadgeConfig?
     ) {
-        SVIP_9("👑 SVIP 9", SVGADynamicNickname.BadgeConfig("SVIP 9", bgGradientStart = Color.rgb(255, 30, 80), bgGradientEnd = Color.rgb(255, 140, 0), strokeColor = Color.rgb(255, 220, 120))),
-        SVIP_5("💎 SVIP 5", SVGADynamicNickname.BadgeConfig("SVIP 5", bgGradientStart = Color.rgb(0, 140, 255), bgGradientEnd = Color.rgb(140, 40, 255), strokeColor = Color.rgb(180, 220, 255))),
-        VIP_1("🌟 VIP 1", SVGADynamicNickname.BadgeConfig("VIP 1", bgGradientStart = Color.rgb(255, 180, 0), bgGradientEnd = Color.rgb(255, 220, 50), strokeColor = Color.WHITE, textColor = Color.rgb(100, 60, 0))),
-        NONE("🚫 无徽章", null)
+        SVIP_9("👑 SVIP 9", "👑 SVIP 9", SVGADynamicNickname.BadgeConfig("SVIP 9", bgGradientStart = Color.rgb(255, 30, 80), bgGradientEnd = Color.rgb(255, 140, 0), strokeColor = Color.rgb(255, 220, 120))),
+        SVIP_5("💎 SVIP 5", "💎 SVIP 5", SVGADynamicNickname.BadgeConfig("SVIP 5", bgGradientStart = Color.rgb(0, 140, 255), bgGradientEnd = Color.rgb(140, 40, 255), strokeColor = Color.rgb(180, 220, 255))),
+        VIP_1("🌟 VIP 1", "🌟 VIP 1", SVGADynamicNickname.BadgeConfig("VIP 1", bgGradientStart = Color.rgb(255, 180, 0), bgGradientEnd = Color.rgb(255, 220, 50), strokeColor = Color.WHITE, textColor = Color.rgb(100, 60, 0))),
+        NONE("🚫 无徽章", "🚫 None", null);
+
+        val displayName: String get() = SampleI18n.t(zhName, enName)
     }
 
     private var currentSvipOption = SvipOption.SVIP_9
@@ -130,7 +144,8 @@ class DynamicDemoActivity : Activity() {
     private var isMessageCentered = true
 
     enum class SourceItem(
-        val displayName: String,
+        val zhDisplayName: String,
+        val enDisplayName: String,
         val assetName: String,
         val avatarKey: String,
         val nickKey: String,
@@ -138,11 +153,13 @@ class DynamicDemoActivity : Activity() {
         val slotW: Int,
         val slotH: Int,
         val isNetwork: Boolean,
-        val tip: String,
+        val zhTip: String,
+        val enTip: String,
         val url: String = ""
     ) {
         KINGSET_LOCAL(
-            displayName = "👑 官方经典 · 国王盛装 (kingset.svga · 头像:99 昵称:banner)",
+            zhDisplayName = "👑 官方经典 · 国王盛装 (kingset.svga · 头像:99 昵称:banner)",
+            enDisplayName = "👑 Classic · Kingset (kingset.svga · Avatar:99 Nick:banner)",
             assetName = "kingset.svga",
             avatarKey = "99",
             nickKey = "banner",
@@ -150,10 +167,12 @@ class DynamicDemoActivity : Activity() {
             slotW = 494,
             slotH = 109,
             isNetwork = false,
-            tip = "📌 国王盛装：包含【99】圆形国王头像框与【banner】金色飘带。包含【01】王冠、【02】王座金翼、【flash】闪烁星光与【06】金环。"
+            zhTip = "📌 国王盛装：包含【99】圆形国王头像框与【banner】金色飘带。包含【01】王冠、【02】王座金翼、【flash】闪烁星光与【06】金环。",
+            enTip = "📌 Kingset: Includes [99] avatar frame, [banner] ribbon, [01] crown, [02] golden wings, [flash] sparkles, and [06] halo."
         ),
         GIFT_LOCAL(
-            displayName = "🎁 现代卡片 · 礼物横幅 (dynamic_gift.svga · 头像:avatar 昵称:nickname)",
+            zhDisplayName = "🎁 现代卡片 · 礼物横幅 (dynamic_gift.svga · 头像:avatar 昵称:nickname)",
+            enDisplayName = "🎁 Modern Card · Gift Banner (dynamic_gift.svga · avatar / nickname)",
             assetName = "dynamic_gift.svga",
             avatarKey = "avatar",
             nickKey = "nickname",
@@ -161,10 +180,12 @@ class DynamicDemoActivity : Activity() {
             slotW = 320,
             slotH = 48,
             isNetwork = false,
-            tip = "📌 现代礼物卡片：包含【avatar】头像、【nickname】第一行昵称与【message】第二行礼物副文案。副文案支持居中/靠左对齐。"
+            zhTip = "📌 现代礼物卡片：包含【avatar】头像、【nickname】第一行昵称与【message】第二行礼物副文案。副文案支持居中/靠左对齐。",
+            enTip = "📌 Modern Gift Card: Includes [avatar], [nickname], and [message] subtitle supporting Center / Left alignment."
         ),
         HEARTBEAT(
-            displayName = "❤️ 动感心跳 · 爱心图层替换 (heartbeat.svga · Key:heart)",
+            zhDisplayName = "❤️ 动感心跳 · 爱心图层替换 (heartbeat.svga · Key:heart)",
+            enDisplayName = "❤️ Heartbeat · Layer Swap (heartbeat.svga · Key:heart)",
             assetName = "heartbeat.svga",
             avatarKey = "heart",
             nickKey = "heart",
@@ -172,12 +193,17 @@ class DynamicDemoActivity : Activity() {
             slotW = 124,
             slotH = 124,
             isNetwork = false,
-            tip = "📌 动感心跳：极简纯图形素材，包含跳动中心【heart】图层。演示将爱心图层即时替换为点赞、金币、火焰等任意图片。"
-        )
+            zhTip = "📌 动感心跳：极简纯图形素材，包含跳动中心【heart】图层。演示将爱心图层即时替换为点赞、金币、火焰等任意图片。",
+            enTip = "📌 Heartbeat: Pure vector animation with [heart] layer. Swap the beating heart to Like, Coin, or Fire in real time."
+        );
+
+        val displayName: String get() = SampleI18n.t(zhDisplayName, enDisplayName)
+        val tip: String get() = SampleI18n.t(zhTip, enTip)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        SampleI18n.init(this)
         loader = SvgaLoader(this)
 
         initAvatarBitmaps()
@@ -196,18 +222,36 @@ class DynamicDemoActivity : Activity() {
         root.addView(content)
 
         // 标题区
-        content.addView(TextView(this).apply {
-            text = "动态元素替换演示"
+        val headerRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val titleCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        titleCol.addView(TextView(this).apply {
+            text = SampleI18n.t("动态元素替换演示", "Dynamic Element Replacement Demo")
             textSize = 22f
             setTextColor(Color.rgb(24, 34, 52))
             setTypeface(typeface, Typeface.BOLD)
         })
-        content.addView(TextView(this).apply {
-            text = "精准素材定制 · 动态缩放图片承载 · 精确图层显隐 · 热区交互"
+        titleCol.addView(TextView(this).apply {
+            text = SampleI18n.t(
+                "精准素材定制 · 动态缩放图片承载 · 精确图层显隐 · 热区交互",
+                "Auto-Shrink Nickname Image · Layer Visibility · Hit-Testing"
+            )
             textSize = 12f
             setTextColor(Color.rgb(100, 110, 125))
             setPadding(0, dp(4), 0, dp(12))
         })
+        headerRow.addView(titleCol, LinearLayout.LayoutParams(0, -2, 1f))
+        headerRow.addView(Button(this).apply {
+            text = SampleI18n.t("🌐 EN", "🌐 中文")
+            textSize = 11f
+            setOnClickListener {
+                SampleI18n.toggle(this@DynamicDemoActivity)
+                recreate()
+            }
+        })
+        content.addView(headerRow)
 
         // ================= 1. 播放展示与交互区域 =================
         val playerCard = LinearLayout(this).apply {
@@ -278,7 +322,7 @@ class DynamicDemoActivity : Activity() {
         content.addView(playerCard)
 
         // ================= 2. 素材模板选择 =================
-        content.addView(makeSectionTitle("📦 1. 素材模板选择"))
+        content.addView(makeSectionTitle(SampleI18n.t("📦 1. 素材模板选择", "📦 1. Template Selection")))
         val sourceSpinner = Spinner(this).apply {
             adapter = ArrayAdapter(this@DynamicDemoActivity, android.R.layout.simple_spinner_dropdown_item, SourceItem.values().map { it.displayName })
             onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
@@ -304,9 +348,12 @@ class DynamicDemoActivity : Activity() {
         sectionNickname = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
         }
-        sectionNickname.addView(makeSectionTitle("🚀 2. 动态昵称：图片承载 vs 原生文本"))
+        sectionNickname.addView(makeSectionTitle(SampleI18n.t("🚀 2. 动态昵称：图片承载 vs 原生文本", "🚀 2. Nickname: Image Auto-Shrink vs Native Text")))
         sectionNickname.addView(TextView(this).apply {
-            text = "对比：图片承载模式下，超长昵称自动等比缩小，SVIP徽章一体化合成绝对不丢失；原生文本模式固定字号易溢出"
+            text = SampleI18n.t(
+                "对比：图片承载模式下，超长昵称自动等比缩小，SVIP徽章一体化合成绝对不丢失；原生文本模式固定字号易溢出",
+                "Image mode scales down long nicknames proportionally with crisp SVIP badges; native text uses a fixed size"
+            )
             textSize = 11f
             setTextColor(Color.rgb(120, 130, 145))
             setPadding(0, 0, 0, dp(6))
@@ -335,7 +382,10 @@ class DynamicDemoActivity : Activity() {
 
         // SVIP 徽章等级选择
         sectionNickname.addView(TextView(this).apply {
-            text = "SVIP 徽章等级切换（图片承载模式一体化渲染）："
+            text = SampleI18n.t(
+                "SVIP 徽章等级切换（图片承载模式一体化渲染）：",
+                "SVIP Badge Level (Composite Image Mode):"
+            )
             textSize = 12f
             setTextColor(Color.rgb(50, 60, 75))
             setTypeface(typeface, Typeface.BOLD)
@@ -359,7 +409,10 @@ class DynamicDemoActivity : Activity() {
 
         // 快捷长度测试 Chip
         sectionNickname.addView(TextView(this).apply {
-            text = "快速验证不同长度文本下的自适应缩小效果："
+            text = SampleI18n.t(
+                "快速验证不同长度文本下的自适应缩小效果：",
+                "Quick Length Presets (Auto-Shrink Test):"
+            )
             textSize = 12f
             setTextColor(Color.rgb(50, 60, 75))
             setTypeface(typeface, Typeface.BOLD)
@@ -381,8 +434,8 @@ class DynamicDemoActivity : Activity() {
 
         // 实时输入框
         editNickname = EditText(this).apply {
-            hint = "实时输入自定义用户昵称"
-            setText("爱吃汉堡的小明")
+            hint = SampleI18n.t("实时输入自定义用户昵称", "Enter custom nickname")
+            setText(SampleI18n.t("爱吃汉堡的小明", "Alex the Burger Lover"))
             textSize = 13f
             setPadding(dp(10), dp(10), dp(10), dp(10))
             background = makeInputBackground()
@@ -418,9 +471,12 @@ class DynamicDemoActivity : Activity() {
         sectionMessage = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
         }
-        sectionMessage.addView(makeSectionTitle("💬 3. 第二行礼物文案与对齐 (message)"))
+        sectionMessage.addView(makeSectionTitle(SampleI18n.t("💬 3. 第二行礼物文案与对齐 (message)", "💬 3. Subtitle Message & Alignment")))
         sectionMessage.addView(TextView(this).apply {
-            text = "解决起点偏移：支持在卡槽内居中对齐或靠左紧贴头像对齐："
+            text = SampleI18n.t(
+                "解决起点偏移：支持在卡槽内居中对齐或靠左紧贴头像对齐：",
+                "Supports Center or Left alignment inside the subtitle slot:"
+            )
             textSize = 11f
             setTextColor(Color.rgb(120, 130, 145))
             setPadding(0, 0, 0, dp(4))
@@ -437,8 +493,8 @@ class DynamicDemoActivity : Activity() {
                 Toast.makeText(this@DynamicDemoActivity, "副文案已切换：$label", Toast.LENGTH_SHORT).show()
             }
         }
-        alignRow.addView(makeAlignBtn("🎯 居中对齐 (CENTER)", true), LinearLayout.LayoutParams(0, -2, 1f))
-        alignRow.addView(makeAlignBtn("⬅️ 靠左紧贴头像 (LEFT)", false), LinearLayout.LayoutParams(0, -2, 1f))
+        alignRow.addView(makeAlignBtn(SampleI18n.t("🎯 居中对齐 (CENTER)", "🎯 Center (CENTER)"), true), LinearLayout.LayoutParams(0, -2, 1f))
+        alignRow.addView(makeAlignBtn(SampleI18n.t("⬅️ 靠左紧贴头像 (LEFT)", "⬅️ Align Left (LEFT)"), false), LinearLayout.LayoutParams(0, -2, 1f))
         sectionMessage.addView(alignRow)
 
         editMessage = EditText(this).apply {
@@ -462,9 +518,12 @@ class DynamicDemoActivity : Activity() {
         sectionAvatar = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
         }
-        sectionAvatar.addView(makeSectionTitle("🖼️ 4. 动态头像替换 (setDynamicImage)"))
+        sectionAvatar.addView(makeSectionTitle(SampleI18n.t("🖼️ 4. 动态头像替换 (setDynamicImage)", "🖼️ 4. Dynamic Avatar (setDynamicImage)")))
         sectionAvatar.addView(TextView(this).apply {
-            text = "通过 setDynamicImage(bitmap, forKey) 替换指定图层位图，支持运行时即时替换"
+            text = SampleI18n.t(
+                "通过 setDynamicImage(bitmap, forKey) 替换指定图层位图，支持运行时即时替换",
+                "Replaces target layer bitmap at runtime via setDynamicImage(bitmap, forKey)"
+            )
             textSize = 11f
             setTextColor(Color.rgb(120, 130, 145))
             setPadding(0, 0, 0, dp(6))
@@ -545,9 +604,12 @@ class DynamicDemoActivity : Activity() {
         sectionLayers = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
         }
-        sectionLayers.addView(makeSectionTitle("🎛️ 5. 精确图层显隐控制 (setHidden)"))
+        sectionLayers.addView(makeSectionTitle(SampleI18n.t("🎛️ 5. 精确图层显隐控制 (setHidden)", "🎛️ 5. Layer Visibility (setHidden)")))
         sectionLayers.addView(TextView(this).apply {
-            text = "针对素材实际 Sprite 结构精准绑定 Key，勾选即刻消失："
+            text = SampleI18n.t(
+                "针对素材实际 Sprite 结构精准绑定 Key，勾选即刻消失：",
+                "Toggle visibility of specific sprite keys in real time:"
+            )
             textSize = 11f
             setTextColor(Color.rgb(120, 130, 145))
             setPadding(0, 0, 0, dp(4))
@@ -581,9 +643,12 @@ class DynamicDemoActivity : Activity() {
         content.addView(sectionLayers)
 
         // ================= 8. 双 View 独立独占实例演示 =================
-        content.addView(makeSectionTitle("👥 6. 双 View 独立独占实例对比"))
+        content.addView(makeSectionTitle(SampleI18n.t("👥 6. 双 View 独立独占实例对比", "👥 6. Dual-View Isolation Demo")))
         content.addView(TextView(this).apply {
-            text = "验证：多个 View 共享同一个底层解码实体，各自绑定专属的 SVGADynamicEntity，互不干扰"
+            text = SampleI18n.t(
+                "验证：多个 View 共享同一个底层解码实体，各自绑定专属的 SVGADynamicEntity，互不干扰",
+                "Two Views share one decoded SVGAVideoEntity while binding independent SVGADynamicEntity instances"
+            )
             textSize = 11f
             setTextColor(Color.rgb(120, 130, 145))
             setPadding(0, 0, 0, dp(6))
@@ -591,16 +656,16 @@ class DynamicDemoActivity : Activity() {
 
         var isDualMode = false
         val btnToggleDual = Button(this).apply {
-            text = "🔀 开启双 View 并排独立对比模式"
+            text = SampleI18n.t("🔀 开启双 View 并排独立对比模式", "🔀 Enable Dual-View Isolation Mode")
             setOnClickListener {
                 isDualMode = !isDualMode
                 if (isDualMode) {
-                    text = "⏹️ 返回单 View 交互模式"
+                    text = SampleI18n.t("⏹️ 返回单 View 交互模式", "⏹️ Back to Single-View Mode")
                     singleContainer.visibility = View.GONE
                     dualContainer.visibility = View.VISIBLE
                     startDualModePlayback()
                 } else {
-                    text = "🔀 开启双 View 并排独立对比模式"
+                    text = SampleI18n.t("🔀 开启双 View 并排独立对比模式", "🔀 Enable Dual-View Isolation Mode")
                     dualContainer.visibility = View.GONE
                     singleContainer.visibility = View.VISIBLE
                     dualView1.clearRequest()

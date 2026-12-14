@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">SVGA-Next</string>
+    <string name="lang_switch">🌐 中文</string>
+
+    <!-- MainActivity -->
+    <string name="main_title">SVGA-Next Demo &amp; Profiler</string>
+    <string name="main_subtitle">Modern SVGAPlayer Replacement · Profiler &amp; Feature Showcase</string>
+    <string name="section_profiler">🔬 Android Studio Profiler Labs</string>
+    <string name="section_profiler_desc">Isolated scenarios with Trace tags and live HUD for CPU Trace &amp; Heap Dump profiling.</string>
+    <string name="nav_normal_title">1. Normal Page · Single View Baseline</string>
+    <string name="nav_normal_sub">Isolated single view supporting network load, GC, step playback &amp; release</string>
+    <string name="nav_fullscreen_title">2. Fullscreen · Rendering &amp; Frame Drops</string>
+    <string name="nav_fullscreen_sub">Full 1080×2400 canvas for Android Studio GPU / HWUI jank profiling</string>
+    <string name="nav_list_title">3. RecyclerView · List Scroll &amp; Reuse</string>
+    <string name="nav_list_sub">30-item alternating sources &amp; fast flings to verify lease protection &amp; GC stability</string>
+    <string name="nav_downsample_title">4. Downsample · Large Asset in Small View</string>
+    <string name="nav_downsample_sub">1080p asset rendered into 64dp widget comparing Bitmap memory footprint</string>
+    <string name="section_benchmark">📊 Automated Dual-Engine Benchmark</string>
+    <string name="nav_benchmark_title">5. Automated Benchmark &amp; JSON Report</string>
+    <string name="nav_benchmark_sub">5-round decode/draw/frame-interval &amp; memory comparison with JSON export</string>
+    <string name="section_features">📦 Core Features &amp; Compatibility Demos</string>
+    <string name="nav_dynamic_title">6. Dynamic Elements · Avatar, Nickname &amp; Clicks</string>
+    <string name="nav_dynamic_sub">SVGADynamicEntity text/avatar replacement, hit-testing, layer hiding &amp; dual-view isolation</string>
+    <string name="nav_compat_title">7. Legacy Compat · svga-compat Demo</string>
+    <string name="nav_compat_sub">Zero-code-change drop-in compatibility with legacy SVGAPlayer APIs</string>
+
+    <!-- DynamicDemoActivity -->
+    <string name="dynamic_title">Dynamic Element Replacement Demo</string>
+    <string name="dynamic_subtitle">Auto-Shrink Nickname Image · Layer Visibility · Hit-Testing</string>
+    <string name="dynamic_sec_template">📦 1. Template Selection</string>
+    <string name="dynamic_sec_nickname">🚀 2. Nickname: Image Auto-Shrink vs Native Text</string>
+    <string name="dynamic_sec_nickname_desc">Image mode scales down long nicknames proportionally with crisp SVIP badges; native text uses a fixed size</string>
+    <string name="dynamic_svip_label">SVIP Badge Level (Composite Image Mode):</string>
+    <string name="dynamic_length_label">Quick Length Presets (Auto-Shrink Test):</string>
+    <string name="dynamic_nick_hint">Enter custom nickname</string>
+    <string name="dynamic_nick_default">Alex the Burger Lover</string>
+    <string name="dynamic_sec_message">💬 3. Subtitle Message &amp; Alignment</string>
+    <string name="dynamic_sec_message_desc">Supports Center or Left alignment inside the subtitle slot:</string>
+    <string name="dynamic_align_center">🎯 Center (CENTER)</string>
+    <string name="dynamic_align_left">⬅️ Align Left (LEFT)</string>
+    <string name="dynamic_sec_avatar">🖼️ 4. Dynamic Avatar (setDynamicImage)</string>
+    <string name="dynamic_sec_avatar_desc">Replaces target layer bitmap at runtime via setDynamicImage(bitmap, forKey)</string>
+    <string name="dynamic_sec_layers">🎛️ 5. Layer Visibility (setHidden)</string>
+    <string name="dynamic_sec_layers_desc">Toggle visibility of specific sprite keys in real time:</string>
+    <string name="dynamic_sec_dual">👥 6. Dual-View Isolation Demo</string>
+    <string name="dynamic_sec_dual_desc">Two Views share one decoded SVGAVideoEntity while binding independent SVGADynamicEntity instances</string>
+    <string name="dynamic_btn_dual_on">🔀 Enable Dual-View Isolation Mode</string>
+    <string name="dynamic_btn_dual_off">⏹️ Back to Single-View Mode</string>
+
+    <!-- CompatDemoActivity -->
+    <string name="compat_title">svga-compat Legacy Demo</string>
+    <string name="compat_subtitle">Uses legacy com.opensource.svgaplayer imports, SVGAParser &amp; SVGAImageView. Demonstrates Safe-Clear protection when calling clear().</string>
+    <string name="compat_status_ready">Status: Ready</string>
+    <string name="compat_btn_heartbeat">Load &amp; Play Heartbeat (heartbeat.svga)</string>
+    <string name="compat_btn_audio">Load &amp; Play Audio (jojo_audio.svga)</string>
+    <string name="compat_btn_dynamic">Dynamic Avatar &amp; Nickname (kingset.svga)</string>
+    <string name="compat_btn_frame">📸 Extract Single Frame to ImageView (drawFrame)</string>
+    <string name="compat_btn_range">⏩ Play Frame Range 10..30 (startAnimation)</string>
+    <string name="compat_btn_bitmaps">🔍 Inspect Read-only Bitmaps (entity.bitmaps)</string>
+    <string name="compat_btn_clear_sim">⚠️ Simulate Legacy videoItem.clear()</string>
+    <string name="compat_btn_stop_first">Stop &amp; Unbind First View</string>
+    <string name="compat_btn_stop_all">Stop All Views &amp; Release</string>
+</resources>

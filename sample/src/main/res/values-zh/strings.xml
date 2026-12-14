@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">SVGA-Next</string>
+    <string name="lang_switch">🌐 EN</string>
+
+    <!-- MainActivity -->
+    <string name="main_title">SVGA-Next 演示与测试</string>
+    <string name="main_subtitle">官方 SVGAPlayer 现代增强替代方案 · 专供 Profiler 性能验证</string>
+    <string name="section_profiler">🔬 Android Studio Profiler 专项监测实验室</string>
+    <string name="section_profiler_desc">各维度纯净独立隔离，带 Trace 标签与实时 HUD，专供抓取 CPU Trace 与 Dump 堆内存。</string>
+    <string name="nav_normal_title">1. 普通页面 · 单 View 基准与控制</string>
+    <string name="nav_normal_sub">单体无干扰环境，支持网络加载/GC/单步播放/释放销毁，测 CPU/Memory</string>
+    <string name="nav_fullscreen_title">2. 全屏大画幅 · 渲染吞吐与掉帧</string>
+    <string name="nav_fullscreen_sub">铺满 1080×2400 画布，专供 Android Studio GPU / HWUI 掉帧监测</string>
+    <string name="nav_list_title">3. 列表滚动复用 · RecyclerView 实测</string>
+    <string name="nav_list_sub">30 个 Item 多动效交替轮播与快速滑屏，验证租约保护、代次取消与 GC 平稳性</string>
+    <string name="nav_downsample_title">4. 大图小控件 · 目标尺寸降采样对比</string>
+    <string name="nav_downsample_sub">1080p 素材渲染进 64dp 控件，对比 Bitmap 内存 (差 15 倍以上)</string>
+    <string name="section_benchmark">📊 全自动双引擎综合对比报告</string>
+    <string name="nav_benchmark_title">5. 自动化测试与多指标综合对比报告</string>
+    <string name="nav_benchmark_sub">顺序采样 5 轮内核耗时、绘制耗时、帧间隔与内存快照，支持 JSON 导出</string>
+    <string name="section_features">📦 核心特性与功能演示</string>
+    <string name="nav_dynamic_title">6. 动态元素替换 · 动态昵称与动态头像</string>
+    <string name="nav_dynamic_sub">SVGADynamicEntity 文本/头像替换、热区点击、图层显隐与多 View 独占</string>
+    <string name="nav_compat_title">7. 存量兼容模式 · svga-compat 演示</string>
+    <string name="nav_compat_sub">无需改动业务代码，模拟零代码迁移官方 SVGAPlayer 存量工程</string>
+
+    <!-- DynamicDemoActivity -->
+    <string name="dynamic_title">动态元素替换演示</string>
+    <string name="dynamic_subtitle">精准素材定制 · 动态缩放图片承载 · 精确图层显隐 · 热区交互</string>
+    <string name="dynamic_sec_template">📦 1. 素材模板选择</string>
+    <string name="dynamic_sec_nickname">🚀 2. 动态昵称：图片承载 vs 原生文本</string>
+    <string name="dynamic_sec_nickname_desc">对比：图片承载模式下，超长昵称自动等比缩小，SVIP徽章一体化合成绝对不丢失；原生文本模式固定字号易溢出</string>
+    <string name="dynamic_svip_label">SVIP 徽章等级切换（图片承载模式一体化渲染）：</string>
+    <string name="dynamic_length_label">快速验证不同长度文本下的自适应缩小效果：</string>
+    <string name="dynamic_nick_hint">实时输入自定义用户昵称</string>
+    <string name="dynamic_nick_default">爱吃汉堡的小明</string>
+    <string name="dynamic_sec_message">💬 3. 第二行礼物文案与对齐 (message)</string>
+    <string name="dynamic_sec_message_desc">解决起点偏移：支持在卡槽内居中对齐或靠左紧贴头像对齐：</string>
+    <string name="dynamic_align_center">🎯 居中对齐 (CENTER)</string>
+    <string name="dynamic_align_left">⬅️ 靠左紧贴头像 (LEFT)</string>
+    <string name="dynamic_sec_avatar">🖼️ 4. 动态头像替换 (setDynamicImage)</string>
+    <string name="dynamic_sec_avatar_desc">通过 setDynamicImage(bitmap, forKey) 替换指定图层位图，支持运行时即时替换</string>
+    <string name="dynamic_sec_layers">🎛️ 5. 精确图层显隐控制 (setHidden)</string>
+    <string name="dynamic_sec_layers_desc">针对素材实际 Sprite 结构精准绑定 Key，勾选即刻消失：</string>
+    <string name="dynamic_sec_dual">👥 6. 双 View 独立独占实例对比</string>
+    <string name="dynamic_sec_dual_desc">验证：多个 View 共享同一个底层解码实体，各自绑定专属的 SVGADynamicEntity，互不干扰</string>
+    <string name="dynamic_btn_dual_on">🔀 开启双 View 并排独立对比模式</string>
+    <string name="dynamic_btn_dual_off">⏹️ 返回单 View 交互模式</string>
+
+    <!-- CompatDemoActivity -->
+    <string name="compat_title">svga-compat 兼容模式演示</string>
+    <string name="compat_subtitle">使用原始 com.opensource.svgaplayer 包名、旧版 SVGAParser 与 SVGAImageView。展示 Safe-Clear 在手动调用 clear() 时的防崩溃保护。</string>
+    <string name="compat_status_ready">状态：就绪</string>
+    <string name="compat_btn_heartbeat">加载并播放心跳 (heartbeat.svga)</string>
+    <string name="compat_btn_audio">加载并播放音频 (jojo_audio.svga)</string>
+    <string name="compat_btn_dynamic">动态替换头像与昵称 (kingset.svga 官方)</string>
+    <string name="compat_btn_frame">📸 抽帧单帧到普通 ImageView (drawFrame)</string>
+    <string name="compat_btn_range">⏩ 指定帧区间播放 10~30 帧 (startAnimation)</string>
+    <string name="compat_btn_bitmaps">🔍 纹理只读自省 (entity.bitmaps)</string>
+    <string name="compat_btn_clear_sim">⚠️ 模拟旧业务调用 videoItem.clear()</string>
+    <string name="compat_btn_stop_first">停止并移除第一个 View</string>
+    <string name="compat_btn_stop_all">停止全部 View 并真正释放</string>
+</resources>

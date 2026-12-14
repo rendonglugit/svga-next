@@ -251,4 +251,20 @@ class DynamicEntityTest {
         shadowOf(Looper.getMainLooper()).idle()
         controller.pause().stop().destroy()
     }
+
+    @Test
+    fun sampleI18nTogglesBetweenChineseAndEnglish() {
+        val context = RuntimeEnvironment.getApplication()
+        SampleI18n.setChinese(context, false)
+        assertEquals("English", SampleI18n.t("中文", "English"))
+        assertEquals("SVGA-Next Demo & Profiler", SampleI18n.str(context, R.string.main_title))
+
+        val next = SampleI18n.toggle(context)
+        assertTrue(next)
+        assertEquals("中文", SampleI18n.t("中文", "English"))
+        assertEquals("SVGA-Next 演示与测试", SampleI18n.str(context, R.string.main_title))
+
+        SampleI18n.init(context)
+        assertTrue(SampleI18n.isZh)
+    }
 }

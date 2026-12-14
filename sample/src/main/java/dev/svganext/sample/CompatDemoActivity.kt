@@ -31,6 +31,7 @@ class CompatDemoActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        SampleI18n.init(this)
 
         val scroll = ScrollView(this).apply {
             fitsSystemWindows = true
@@ -43,13 +44,29 @@ class CompatDemoActivity : Activity() {
         }
         scroll.addView(column)
 
-        column.addView(TextView(this).apply {
-            text = "svga-compat 兼容模式演示"
+        val headerRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+        }
+        headerRow.addView(TextView(this).apply {
+            text = SampleI18n.t("svga-compat 兼容模式演示", "svga-compat Legacy Demo")
             textSize = 22f
             setTextColor(Color.DKGRAY)
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+        headerRow.addView(Button(this).apply {
+            text = SampleI18n.t("🌐 EN", "🌐 中文")
+            textSize = 11f
+            setOnClickListener {
+                SampleI18n.toggle(this@CompatDemoActivity)
+                recreate()
+            }
         })
+        column.addView(headerRow)
         column.addView(TextView(this).apply {
-            text = "使用原始 com.opensource.svgaplayer 包名、旧版 SVGAParser 与 SVGAImageView。展示 Safe-Clear 在手动调用 clear() 时的防崩溃保护。"
+            text = SampleI18n.t(
+                "使用原始 com.opensource.svgaplayer 包名、旧版 SVGAParser 与 SVGAImageView。展示 Safe-Clear 在手动调用 clear() 时的防崩溃保护。",
+                "Uses legacy com.opensource.svgaplayer imports, SVGAParser & SVGAImageView. Demonstrates Safe-Clear protection when calling clear()."
+            )
             textSize = 13f
             setPadding(0, dp(6), 0, dp(14))
         })
@@ -79,7 +96,7 @@ class CompatDemoActivity : Activity() {
         })
 
         statusText = TextView(this).apply {
-            text = "状态：就绪"
+            text = SampleI18n.t("状态：就绪", "Status: Ready")
             textSize = 13f
             setPadding(0, dp(10), 0, dp(10))
         }
@@ -92,19 +109,19 @@ class CompatDemoActivity : Activity() {
             })
         }
 
-        action("加载并播放心跳 (heartbeat.svga)") {
+        action(SampleI18n.t("加载并播放心跳 (heartbeat.svga)", "Load & Play Heartbeat (heartbeat.svga)")) {
             loadAsset("heartbeat.svga")
         }
 
-        action("加载并播放音频 (jojo_audio.svga)") {
+        action(SampleI18n.t("加载并播放音频 (jojo_audio.svga)", "Load & Play Audio (jojo_audio.svga)")) {
             loadAsset("jojo_audio.svga")
         }
 
-        action("动态替换头像与昵称 (kingset.svga 官方)") {
+        action(SampleI18n.t("动态替换头像与昵称 (kingset.svga 官方)", "Dynamic Avatar & Nickname (kingset.svga)")) {
             loadDynamicAsset("kingset.svga")
         }
 
-        action("📸 抽帧单帧到普通 ImageView (drawFrame)") {
+        action(SampleI18n.t("📸 抽帧单帧到普通 ImageView (drawFrame)", "📸 Extract Single Frame to ImageView (drawFrame)")) {
             val entity = currentEntity
             if (entity != null) {
                 val bmp = android.graphics.Bitmap.createBitmap(dp(120), dp(120), android.graphics.Bitmap.Config.ARGB_8888)
@@ -113,48 +130,63 @@ class CompatDemoActivity : Activity() {
                 drawer.drawFrame(canvas, 10)
                 previewImageView.setImageBitmap(bmp)
                 previewImageView.visibility = android.view.View.VISIBLE
-                statusText.text = "状态：已使用 SVGACanvasDrawer.drawFrame 离屏渲染第 10 帧到下方原生 ImageView！"
-                Toast.makeText(this, "抽帧渲染完成", Toast.LENGTH_SHORT).show()
+                statusText.text = SampleI18n.t(
+                    "状态：已使用 SVGACanvasDrawer.drawFrame 离屏渲染第 10 帧到下方原生 ImageView！",
+                    "Status: Rendered frame #10 offscreen via SVGACanvasDrawer.drawFrame!"
+                )
+                Toast.makeText(this, SampleI18n.t("抽帧渲染完成", "Frame extracted"), Toast.LENGTH_SHORT).show()
             } else {
-                Toast.makeText(this, "请先加载动画", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, SampleI18n.t("请先加载动画", "Load an animation first"), Toast.LENGTH_SHORT).show()
             }
         }
 
-        action("⏩ 指定帧区间播放 10~30 帧 (startAnimation)") {
+        action(SampleI18n.t("⏩ 指定帧区间播放 10~30 帧 (startAnimation)", "⏩ Play Frame Range 10..30 (startAnimation)")) {
             firstView.startAnimation(10, 30)
             secondView.startAnimation(10, 30)
-            statusText.text = "状态：View 1 & 2 正在循环播放 10~30 帧区间！"
+            statusText.text = SampleI18n.t(
+                "状态：View 1 & 2 正在循环播放 10~30 帧区间！",
+                "Status: View 1 & 2 looping frames 10..30!"
+            )
         }
 
-        action("🔍 纹理只读自省 (entity.bitmaps)") {
+        action(SampleI18n.t("🔍 纹理只读自省 (entity.bitmaps)", "🔍 Inspect Read-only Bitmaps (entity.bitmaps)")) {
             val entity = currentEntity
             if (entity != null) {
-                statusText.text = "状态：bitmaps 包含 ${entity.bitmaps.size} 张纹理: ${entity.bitmaps.keys}"
+                statusText.text = SampleI18n.t(
+                    "状态：bitmaps 包含 ${entity.bitmaps.size} 张纹理: ${entity.bitmaps.keys}",
+                    "Status: bitmaps has ${entity.bitmaps.size} textures: ${entity.bitmaps.keys}"
+                )
             } else {
-                Toast.makeText(this, "请先加载动画", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, SampleI18n.t("请先加载动画", "Load an animation first"), Toast.LENGTH_SHORT).show()
             }
         }
 
-        action("⚠️ 模拟旧业务调用 videoItem.clear()") {
+        action(SampleI18n.t("⚠️ 模拟旧业务调用 videoItem.clear()", "⚠️ Simulate Legacy videoItem.clear()")) {
             val entity = currentEntity
             if (entity != null) {
                 entity.clear()
                 val bound = entity.isBoundToActiveView
-                statusText.text = "状态：已调用 videoItem.clear()！\nSafeClear 拦截保护中 (boundToView=$bound)\n两个 View 依然正常播放，未黑屏！"
-                Toast.makeText(this, "SafeClear 成功拦截！播放未受影响", Toast.LENGTH_SHORT).show()
+                statusText.text = SampleI18n.t(
+                    "状态：已调用 videoItem.clear()！\nSafeClear 拦截保护中 (boundToView=$bound)\n两个 View 依然正常播放，未黑屏！",
+                    "Status: videoItem.clear() called!\nProtected by SafeClear (boundToView=$bound)\nBoth Views still play cleanly!"
+                )
+                Toast.makeText(this, SampleI18n.t("SafeClear 成功拦截！播放未受影响", "SafeClear blocked premature release!"), Toast.LENGTH_SHORT).show()
             } else {
-                Toast.makeText(this, "请先加载动画", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, SampleI18n.t("请先加载动画", "Load an animation first"), Toast.LENGTH_SHORT).show()
             }
         }
 
-        action("停止并移除第一个 View") {
+        action(SampleI18n.t("停止并移除第一个 View", "Stop & Unbind First View")) {
             firstView.stopAnimation()
             firstView.setVideoItem(null)
             val bound = currentEntity?.isBoundToActiveView ?: false
-            statusText.text = "状态：View 1 已解绑，View 2 仍处于在播状态 (boundToView=$bound)"
+            statusText.text = SampleI18n.t(
+                "状态：View 1 已解绑，View 2 仍处于在播状态 (boundToView=$bound)",
+                "Status: View 1 unbound; View 2 still active (boundToView=$bound)"
+            )
         }
 
-        action("停止全部 View 并真正释放") {
+        action(SampleI18n.t("停止全部 View 并真正释放", "Stop All Views & Release")) {
             firstView.stopAnimation()
             firstView.setVideoItem(null)
             secondView.stopAnimation()
@@ -162,8 +194,11 @@ class CompatDemoActivity : Activity() {
             val entity = currentEntity
             entity?.clear()
             val released = entity?.isReleased ?: false
-            statusText.text = "状态：全部 View 已解绑，再次调用 clear()\n已真正释放底层资源 (isReleased=$released)"
-            Toast.makeText(this, "资源已完全释放", Toast.LENGTH_SHORT).show()
+            statusText.text = SampleI18n.t(
+                "状态：全部 View 已解绑，再次调用 clear()\n已真正释放底层资源 (isReleased=$released)",
+                "Status: All Views unbound; clear() released resources (isReleased=$released)"
+            )
+            Toast.makeText(this, SampleI18n.t("资源已完全释放", "Resources released"), Toast.LENGTH_SHORT).show()
         }
 
         setContentView(scroll)
