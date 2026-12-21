@@ -20,6 +20,8 @@ import dev.svganext.player.SVGAVideoEntity
  * the drawable. Cache eviction and loader close never revoke delivered leases.
  * The cache budget measures cache ownership, not total native or leased memory.
  */
+data class LiveResourceStats(val entityCount: Int, val estimatedBytes: Long)
+
 class SvgaLoader internal constructor(
     context: Context,
     config: SvgaConfig,
@@ -35,11 +37,12 @@ class SvgaLoader internal constructor(
     private var closed = false
     private val flights = HashMap<String, Flight>()
     private val pending = HashSet<Waiter>()
+    private val liveResources = java.util.IdentityHashMap<SVGAVideoEntity, Long>()
     private var scanScheduled = false
     private val idleScan = Runnable { scanIdle() }
     private val cache = ByteSizedCache<String, SVGAVideoEntity>(
         config.memoryCacheBytes,
-        { it.estimatedMemoryBytes.coerceAtLeast(1L) },
+        { it.estimatedCacheWeightBytes },
         retainActive = true,
         maxIdleBytes = config.memoryCacheBytes - config.memoryCacheBytes / 2,
         clockMillis = SystemClock::elapsedRealtime,
@@ -60,6 +63,7 @@ class SvgaLoader internal constructor(
     }
 
     init {
+        cache.setMaxEntries(128)
         application.registerComponentCallbacks(this)
     }
 
@@ -147,6 +151,7 @@ class SvgaLoader internal constructor(
                     decoded.fold(
                         onSuccess = { entity ->
                             try {
+                                liveResources[entity] = entity.estimatedCacheWeightBytes
                                 val owner = cache.putAndAcquire(flight.key, entity)
                                 try {
                                     listeners.forEach { deliveries.add(it to Result.success(owner.fork())) }
@@ -171,6 +176,7 @@ class SvgaLoader internal constructor(
     // A platform cleanup failure cannot invalidate the new owner committed by
     // the cache. Entity.clear itself releases its Java state in a finally block.
     private fun releaseVideo(entity: SVGAVideoEntity) {
+        synchronized(lock) { liveResources.remove(entity) }
         try {
             dispose(entity)
         } catch (error: Exception) {
@@ -192,6 +198,12 @@ class SvgaLoader internal constructor(
     }
 
     fun stats(): CacheStats = cache.stats()
+
+    /** Prepared entities still owned by cache or clients, including evicted-but-leased entities.
+     * This is an estimate, not a process memory or GPU measurement. */
+    fun liveResourceStats(): LiveResourceStats = synchronized(lock) {
+        LiveResourceStats(liveResources.size, liveResources.values.sum())
+    }
 
     override fun onTrimMemory(level: Int) = trimMemory(level)
     override fun onLowMemory() = clearMemoryCache()

@@ -47,7 +47,7 @@ View B 离开销毁                                 = 引用归零 ➔ 执行底
 2. **并发无合并**：多个 View 同时请求同一网络 URL 时，会各自发起重复的下载与解码任务。
 
 #### SVGA-Next 优化
-- **按估算字节计量的 LRU 缓存**：`ByteSizedCache` 根据实体 `estimatedMemoryBytes`（Bitmap 分配字节 + 保留的编码数据字节；不包括完整 JVM 对象图、GPU 显存与 SoundPool native 缓存）进行容量预算，并在宿主内存紧张时通过 `ComponentCallbacks2` 主动清理闲置缓存，同时定时淘汰闲置超过 60 秒的条目。
+- **按估算字节计量的 LRU 缓存**：`ByteSizedCache` 根据实体 `estimatedCacheWeightBytes`（位图/编码 + 帧、Shape、音频元数据近似；不包括完整 JVM 对象图、GPU 和 SoundPool native 缓存）进行容量预算，并在宿主内存紧张时通过 `ComponentCallbacks2` 主动清理闲置缓存，同时定时淘汰闲置超过 60 秒的条目。
   - 若单个超大资源超过预算，仍可正常返回给请求方播放，而不会挤占或留在缓存池中；**正在播放的活跃租约受保护绝不误删**。
 - **在途请求合并**：`SvgaLoader` 以 `SvgaSource` 资源身份为缓存 Key（本地文件还会校验规范路径、文件大小与修改时间）。同 Key 的并发请求合并为**单次网络下载与单次解码**，完成后向各个订阅者 `fork()` 派发独立租约；任一调用方取消时仅关闭其自身订阅，不影响其他等待者。
 - **纯净磁盘预取（`prefetchToDisk`）与下载复用**：`SVGAParser` 通过 `downloadShared` 合并同 URL 在途 HTTP 下载，并提供 `prefetchToDisk` 仅将网络资源预热至磁盘缓存，不提前解码 Bitmap，也不占用 SoundPool 音频采样通道。（注：在默认 `SVGACache.Type.DEFAULT` 下，普通非 ZIP 的 SVGA 2.0 `decodeFromURL` 仍依赖 `HttpResponseCache`，如需库内 `.svga` 磁盘持久化可配置 `SVGACache.Type.FILE` 或使用 `prefetchToDisk`。）
@@ -115,7 +115,7 @@ const val FRAME_DATA_SIZE = 11
 对于已经大量使用 `com.opensource.svgaplayer.*` 的存量工程，`svga-compat` 保留了常用原包名、原类名与主要静态接口：
 
 - **低改造成本替换**：在 Gradle 替换依赖为 `io.github.rendonglugit:svga-compat:0.1.3`。
-- **内置 `SVGAActivitiesCache` 与 Safe-Clear**：内部基于估算字节提供 `LruCache` 内存复用，并通过引用计数协调缓存淘汰与 View 清理，避免在播 View 因外部调用 `clear()` 出现黑屏/丢图；同时内置 `SvgaInitProvider` 自动初始化并补充了 `SVGASimpleCallback`、`startAnimationFromAppointFrame`、`clearAudioList` 等历史衍生接口。
+- **内置 `SVGAActivitiesCache` 与 Safe-Clear**：使用与 runtime 相同的 `ByteSizedCache`，回调交付前持有资源；缓存外的大资源不占单独的无预算槽位，并通过引用计数协调缓存淘汰与 View 清理，避免在播 View 因外部调用 `clear()` 出现黑屏/丢图；同时内置 `SvgaInitProvider` 自动初始化并补充了 `SVGASimpleCallback`、`startAnimationFromAppointFrame`、`clearAudioList` 等历史衍生接口。
 - **兼容边界**：定位为源码级平替（不保证闭源二进制 AAR 的 ABI 兼容）；极早期的 `SVGAParser.parse(...)` 废弃重载未保留；`SVGAActivitiesCache` 与 `svga-runtime` 一致，统一按资源来源共享实体，不按 `setFrameSize` 拆多份内存副本。
 
 ---
@@ -124,23 +124,23 @@ const val FRAME_DATA_SIZE = 11
 
 仓库 [docs/benchmarks/RESULTS.md](benchmarks/RESULTS.md) 记录了一组 **Google Pixel 8（API 37）** 上基于最新的 **`0.1.3` Debug APK**（每负载预热 1 次、5 轮加载采样、3 秒播放窗口、开启预测试 GC 归一化；双方静音播放并保留音频准备）的多场景真机对照数据：
 
-| 测试场景 | 视口 | 实现 | 内核冷解析中位 (ms) | **重复加载中位 (ms)** | `onDraw` P95 (ms) | 进程 PSS 变化 / 说明 |
+| 测试场景 | 视口 | 实现 | 预热后内核解析中位 (ms) | **重复加载中位 (ms)** | `onDraw` P95 (ms) | 进程 PSS 变化 / 说明 |
 |---|---|---|---:|---:|---:|---|
-| `Castle.svga` / `NORMAL` | `480×270` | **SVGA-Next** (`0.1.3`) | 56.28 | **0.133** | 5.777 | +8.41 MiB（内存缓存 4.90 MiB 估算资产） |
+| `Castle.svga` / `NORMAL` | `480×270` | **SVGA-Next** (`0.1.3`) | 56.28 | **0.133** | 5.777 | +8.41 MiB（内存缓存 4.497 MiB 估算资产） |
 | `Castle.svga` / `NORMAL` | `480×270` | 官方 (`662d0dc`) | 67.75 | 60.557 | 3.286 | +7.83 MiB（每次重新读盘解析） |
 | `Castle.svga` / `LIST`（6 View） | `480×270` | **SVGA-Next** (`0.1.3`) | 44.78 | **0.048** | 1.278 | 6 视图共播总绘制 119.98 FPS |
 | `Castle.svga` / `LIST`（6 View） | `480×270` | 官方 (`662d0dc`) | 67.85 | 66.506 | 1.343 | 6 视图共播总绘制 117.97 FPS |
-| `Castle.svga` / `DOWNSAMPLE_WIDGET` | `168×168` | **SVGA-Next** (`0.1.3`) | 41.53 | **0.166** | 4.893 | 降采样实测（资产 3.44 MiB，降幅 ~29.8%） |
+| `Castle.svga` / `DOWNSAMPLE_WIDGET` | `168×168` | **SVGA-Next** (`0.1.3`) | 41.53 | **0.166** | 4.893 | 降采样实测（Next 资产 3.037 MiB，降幅约 32.5%） |
 | `Castle.svga` / `FULLSCREEN` | `1080×2400` | **SVGA-Next** (`0.1.3`) | 47.18 | **0.115** | 3.153 | 官方同场景冷解析 67.80 ms / 重复 63.745 ms / P95 5.015 ms |
-| `matteRect.svga` / `NORMAL` | `480×270` | **SVGA-Next** (`0.1.3`) | 20.40 | **0.119** | 3.379 | **+1.70 MiB**（复用遮罩位图，零泄漏） |
-| `matteRect.svga` / `NORMAL` | `480×270` | 官方 (`662d0dc`) | 24.00 | 21.459 | 3.074 | **+27.35 MiB**（每帧重建 matte 位图泄漏） |
+| `matteRect.svga` / `NORMAL` | `480×270` | **SVGA-Next** (`0.1.3`) | 20.40 | **0.119** | 3.379 | **+1.70 MiB**（复用遮罩位图，短测增量下降） |
+| `matteRect.svga` / `NORMAL` | `480×270` | 官方 (`662d0dc`) | 24.00 | 21.459 | 3.074 | **+27.35 MiB**（每帧重建 matte 位图） |
 | `heartbeat.svga`（正序先跑） | `480×270` | **SVGA-Next** (`0.1.3`) | 698.36 | **0.124** | 0.581 | 官方后跑冷解析 731.00 ms / 重复 712.777 ms |
 | `heartbeat.svga`（反序后跑） | `480×270` | **SVGA-Next** (`0.1.3`) | 697.72 | **0.154** | 1.102 | 官方先跑冷解析 673.80 ms / 重复 710.914 ms |
 
-> **客观数据边界说明**：
+> **客观数据边界说明**：历史 FULLSCREEN 的 1080×2400 是解析目标而非实际 View 尺寸；LIST 为同实体共播，不是并发首次加载或滚动压测。
 > 1. **重复加载大幅提速源于内存缓存复用**：`0.048 ~ 0.166 ms` 体现的是 `SvgaLoader` 内存 LRU 缓存命中（直接返回独立租约并跳过 `SoundPool` 重建），而非冷解析器同倍数提速。
-> 2. **冷解析处于同一量级，带音频动画由双方共享音频管理器**：在 `0.1.3` 下，双方冷解析耗时保持在 `670 ~ 730 ms` 同一水平线，而在第二次加载时，SVGA-Next 仅需 `0.124 ~ 0.154 ms`（官方仍需 `710 ~ 712 ms` 重新解码）。
-> 3. **Matte 遮罩复用与降采样收益可量化**：`matteRect.svga` 在 3 秒短播中将进程 PSS 增量从官方的 `+27.35 MiB` 压低至 `+1.70 MiB`；`168×168` 降采样将图片估算内存由 `4.90 MiB` 降至 `3.44 MiB`。
+> 2. **预热后解析处于同一量级，带音频动画由双方共享音频管理器**：在 `0.1.3` 下，双方预热后解析耗时保持在 `670 ~ 730 ms` 同一水平线，而在第二次加载时，SVGA-Next 仅需 `0.124 ~ 0.154 ms`（官方仍需 `710 ~ 712 ms` 重新解码）。
+> 3. **Matte 遮罩复用与降采样收益可量化**：`matteRect.svga` 在 3 秒短播中将进程 PSS 增量从官方的 `+27.35 MiB` 压低至 `+1.70 MiB`；`168×168` 降采样将Next 位图+编码估算由 `4.497 MiB` 降至 `3.037 MiB`（历史重复加载仍缓存全分辨率）。
 > 4. **未优化边界**：目前渲染管线仍沿用 CPU Canvas 绘制路径，复杂矢量/遮罩仍存在 CPU 记录及 GPU 合成开销（上述真实收益均围绕准备释放 `movieItem`、纹理尺寸控制与复用缓存展开）。`0.1.0` 历史归档记录亦保留在 `docs/benchmarks/` 中供追溯。
 
 ---

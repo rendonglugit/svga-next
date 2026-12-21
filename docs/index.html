@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>SVGA-Next — Modern Android SVGA Player &amp; Resource Runtime</title>
-  <meta name="description" content="Next-generation high-performance, lifecycle-aware, leak-free SVGA player and resource management library for Android." />
+  <meta name="description" content="Next-generation high-performance, lifecycle-aware, resource-aware SVGA player and resource management library for Android." />
   <style>
     :root {
       --bg: #0b1020;
@@ -238,7 +238,7 @@
       <span class="zh">独立命名空间 &amp; 存量 0 代码平替层</span>
     </div>
     <h1>
-      <span class="en">Leak-Free, Lifecycle-Aware SVGA Playback for Modern Android</span>
+      <span class="en">Resource-Safe, Lifecycle-Aware SVGA Playback for Modern Android</span>
       <span class="zh">面向现代 Android 的高性能、生命周期感知 SVGA 播放内核</span>
     </h1>
     <p>
@@ -372,7 +372,7 @@
             <tr>
               <th><span class="en">Scenario</span><span class="zh">测试场景</span></th>
               <th><span class="en">Engine</span><span class="zh">引擎实现</span></th>
-              <th><span class="en">Cold Parse (ms)</span><span class="zh">冷解析中位 (ms)</span></th>
+              <th><span class="en">Warmed Parse (ms)</span><span class="zh">预热后解析中位 (ms)</span></th>
               <th><span class="en">Reload (ms)</span><span class="zh">重复加载中位 (ms)</span></th>
               <th><span class="en">PSS Delta</span><span class="zh">进程 PSS 变化</span></th>
             </tr>
@@ -477,8 +477,8 @@ svgaView.clearRequest()</pre>
       <div class="tab-panel" id="tab-compat">
         <div class="code-wrap">
           <button class="copy-btn" type="button" data-copy="code-compat">Copy</button>
-          <pre id="code-compat">// Root build.gradle.kts — Zero Kotlin/Java/XML changes required
-configurations.all {
+          <pre id="code-compat">// Consuming module build.gradle.kts (e.g. app/) — Zero Kotlin/Java/XML changes required
+configurations.configureEach {
     resolutionStrategy.dependencySubstitution {
         substitute(module("com.github.yyued:SVGAPlayer-Android"))
             .using(module("io.github.rendonglugit:svga-compat:0.1.3"))

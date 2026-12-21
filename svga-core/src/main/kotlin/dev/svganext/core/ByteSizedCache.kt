@@ -14,7 +14,7 @@ data class CacheStats(val cachedBytes: Long, val maxBytes: Long, val entryCount:
  * [dispose] must not throw; it runs outside cache/reference locks.
  */
 class ByteSizedCache<K : Any, V : Any>(
-    private val maxBytes: Long,
+    private var maxBytes: Long,
     private val sizeOf: (V) -> Long,
     private val retainActive: Boolean,
     private val maxIdleBytes: Long = maxBytes,
@@ -33,6 +33,7 @@ class ByteSizedCache<K : Any, V : Any>(
     private var activeTrimTarget = maxBytes
     private var cachedBytes = 0L
     private var closed = false
+    private var maxEntries = Int.MAX_VALUE
 
     init {
         require(maxIdleBytes >= 0)
@@ -50,13 +51,27 @@ class ByteSizedCache<K : Any, V : Any>(
      * still has a valid returned client lease. Do not transfer a resource that
      * is already owned by another cache or lease.
      */
-    fun putAndAcquire(key: K, value: V): ResourceLease<V> {
+    fun putAndAcquire(key: K, value: V): ResourceLease<V> =
+        checkNotNull(insert(key, value, cacheOnly = false))
+
+    /** Cache-only insertion: if the value is too expensive, ownership stays with the caller. */
+    fun putIfFitsAndAcquire(key: K, value: V): ResourceLease<V>? =
+        insert(key, value, cacheOnly = true)
+
+    private fun insert(key: K, value: V, cacheOnly: Boolean): ResourceLease<V>? {
         val bytes = sizeOf(value)
         require(bytes >= 0) { "Resource size must be nonnegative" }
         val retired = ArrayList<ResourceLease<V>>()
         val client = synchronized(lock) {
             checkOpen()
             val existing = entries[key]
+            // Ignore the entry being replaced when checking available pinned capacity.
+            if (cacheOnly) {
+                val existingPinned = if (retainActive && key !in idle) existing?.bytes ?: 0L else 0L
+                val pinnedBytes = if (retainActive) cachedBytes - idle.keys.sumOf { entries.getValue(it).bytes } - existingPinned else 0L
+                val pinnedCount = if (retainActive) entries.size - idle.size - (if (existing != null && key !in idle) 1 else 0) else 0
+                if (maxEntries <= pinnedCount || maxBytes == 0L || bytes > maxBytes - pinnedBytes) return null
+            }
             if (existing != null && existing.owner.value === value) {
                 idle.remove(key)
                 return@synchronized existing.owner.fork()
@@ -71,9 +86,10 @@ class ByteSizedCache<K : Any, V : Any>(
             }
             activeTrimTarget = maxBytes
             val pinnedBytes = if (retainActive) cachedBytes - idle.keys.sumOf { entries.getValue(it).bytes } else 0L
-            if (maxBytes > 0 && bytes <= maxBytes - pinnedBytes) {
+            val pinnedCount = if (retainActive) entries.size - idle.size else 0
+            if (maxBytes > 0 && maxEntries > pinnedCount && bytes <= maxBytes - pinnedBytes) {
                 // Make room before addition so Long byte accounting cannot overflow.
-                retireToSize(maxBytes - bytes, retired)
+                retireToSize(maxBytes - bytes, retired, maxEntries - 1)
                 if (cachedBytes <= Long.MAX_VALUE - bytes) {
                     entries[key] = Entry(owner, bytes)
                     cachedBytes += bytes
@@ -95,6 +111,40 @@ class ByteSizedCache<K : Any, V : Any>(
             throw failure
         }
         return client
+    }
+
+    fun remove(key: K) {
+        val retired = synchronized(lock) {
+            checkOpen()
+            idle.remove(key)
+            entries.remove(key)?.also { cachedBytes -= it.bytes }?.owner
+        }
+        retired?.close()
+    }
+
+    /** Update the byte budget and release excess entries without revoking client leases. */
+    fun resize(bytes: Long) {
+        require(bytes >= 0)
+        val retired = ArrayList<ResourceLease<V>>()
+        synchronized(lock) {
+            checkOpen()
+            maxBytes = bytes
+            activeTrimTarget = bytes
+            retireToSize(bytes, retired)
+        }
+        closeAll(retired)
+    }
+
+    /** Bounds the number of cache-owned entries, including zero/low-cost resources. */
+    fun setMaxEntries(count: Int) {
+        require(count >= 0)
+        val retired = ArrayList<ResourceLease<V>>()
+        synchronized(lock) {
+            checkOpen()
+            maxEntries = count
+            retireToSize(activeTrimTarget, retired)
+        }
+        closeAll(retired)
     }
 
     fun clear() {
@@ -180,11 +230,11 @@ class ByteSizedCache<K : Any, V : Any>(
     }
 
     /** Must be called while holding [lock]. It only detaches cache ownership. */
-    private fun retireToSize(targetBytes: Long, retired: MutableList<ResourceLease<V>>) {
+    private fun retireToSize(targetBytes: Long, retired: MutableList<ResourceLease<V>>, targetEntries: Int = maxEntries) {
         if (retainActive) {
             var idleBytes = idle.keys.sumOf { entries.getValue(it).bytes }
             val iterator = idle.keys.iterator()
-            while ((idleBytes > maxIdleBytes || cachedBytes > targetBytes || targetBytes == 0L && activeTrimTarget == 0L) && iterator.hasNext()) {
+            while ((idleBytes > maxIdleBytes || cachedBytes > targetBytes || entries.size > targetEntries || targetBytes == 0L && activeTrimTarget == 0L) && iterator.hasNext()) {
                 val key = iterator.next()
                 val entry = checkNotNull(entries.remove(key))
                 iterator.remove()
@@ -195,7 +245,7 @@ class ByteSizedCache<K : Any, V : Any>(
             return
         }
         val iterator = entries.entries.iterator()
-        while (cachedBytes > targetBytes && iterator.hasNext()) {
+        while ((cachedBytes > targetBytes || entries.size > targetEntries) && iterator.hasNext()) {
             val entry = iterator.next().value
             cachedBytes -= entry.bytes
             retired += entry.owner

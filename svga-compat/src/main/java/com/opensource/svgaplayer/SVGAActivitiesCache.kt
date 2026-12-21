@@ -2,161 +2,92 @@
 package com.opensource.svgaplayer
 
 import android.content.ComponentCallbacks2
-import android.util.LruCache
-import java.util.concurrent.atomic.AtomicReference
+import android.util.Log
+import dev.svganext.core.ByteSizedCache
+import dev.svganext.core.CacheStats
+import dev.svganext.core.ResourceLease
 
 /**
- * In-memory LRU cache for parsed [SVGAVideoEntity] animations.
- *
- * Provides drop-in compatibility with legacy projects while utilizing byte-estimated
- * size calculations and safe lifecycle release coordination:
- * - Recurring animations are served directly from cache without re-parsing or bitmap allocations.
- * - Cache eviction detaches cache ownership; animations still playing on views stay intact,
- *   while unreferenced animations are disposed immediately.
+ * Legacy cache facade using the same byte/entry-bounded lease cache as runtime.
+ * Large entries are delivered to callers but never retained outside the budget.
  */
 class SVGAActivitiesCache private constructor() {
-
     companion object {
         const val TAG = "SVGAParser-Act-Cache"
-
         @JvmStatic
-        val instance: SVGAActivitiesCache by lazy(mode = LazyThreadSafetyMode.SYNCHRONIZED) {
-            SVGAActivitiesCache()
-        }
-
-        private const val DEFAULT_MAX_SIZE = 20 * 1024 * 1024 // 20 MB default
-
+        val instance: SVGAActivitiesCache by lazy(mode = LazyThreadSafetyMode.SYNCHRONIZED) { SVGAActivitiesCache() }
+        private const val DEFAULT_MAX_SIZE = 20 * 1024 * 1024
+        @Volatile
         var mInitCacheSize: Boolean = false
             private set
-
-        private val bigResourceRef = AtomicReference<BigResource?>(null)
     }
 
-    private class BigResource(val key: String, val entity: SVGAVideoEntity)
-
-    private val lock = Any()
-    private var mCache: LruCache<String, SVGAVideoEntity>? = null
-
-    init {
-        createCache(DEFAULT_MAX_SIZE)
-    }
-
-    private fun createCache(maxBytes: Int) {
-        synchronized(lock) {
-            mCache = object : LruCache<String, SVGAVideoEntity>(maxBytes) {
-                override fun sizeOf(key: String, value: SVGAVideoEntity): Int {
-                    return getImageSize(value)
-                }
-
-                override fun entryRemoved(
-                    evicted: Boolean,
-                    key: String,
-                    oldValue: SVGAVideoEntity,
-                    newValue: SVGAVideoEntity?
-                ) {
-                    if (oldValue !== newValue) {
-                        oldValue.detachCache()
-                    }
-                }
-            }
-        }
-    }
+    private class Owner(val entity: SVGAVideoEntity)
+    private val cache = ByteSizedCache<String, Owner>(
+        DEFAULT_MAX_SIZE.toLong(), { it.entity.estimatedCacheWeightBytes }, retainActive = false,
+        dispose = { owner ->
+            try { owner.entity.detachCache() }
+            catch (error: Exception) { Log.e(TAG, "Failed to release cached SVGA resources", error) }
+        },
+    ).apply { setMaxEntries(128) }
 
     fun setMaxSize(size: Int) {
-        synchronized(lock) {
-            mInitCacheSize = true
-            mCache?.evictAll()
-            createCache(size)
-        }
+        require(size >= 0)
+        mInitCacheSize = true
+        cache.resize(size.toLong())
     }
 
-    private fun getImageSize(value: SVGAVideoEntity?): Int {
-        if (value == null) return 0
-        val bytes = value.estimatedMemoryBytes
-        return if (bytes > Int.MAX_VALUE) Int.MAX_VALUE else bytes.toInt()
-    }
+    fun stats(): CacheStats = cache.stats()
 
+    /** If over the budget, the entity remains owned by the raw caller. */
     fun put(key: String, entity: SVGAVideoEntity) {
-        synchronized(lock) {
-            entity.attachCache()
-            val cache = mCache ?: return
-            val imageSize = getImageSize(entity)
-            val maxSize = cache.maxSize()
-            if (imageSize >= maxSize || (maxSize > 0 && imageSize > (maxSize * 0.75f))) {
-                val oldBig = bigResourceRef.getAndSet(BigResource(key, entity))
-                if (oldBig != null && oldBig.entity !== entity) {
-                    oldBig.entity.detachCache()
-                }
-                return
-            }
-            cache.put(key, entity)
-        }
+        entity.attachCache()
+        val owner = Owner(entity)
+        val lease = try { cache.putIfFitsAndAcquire(key, owner) }
+        catch (error: Exception) { entity.detachCache(retire = false); throw error }
+        if (lease == null) entity.detachCache(retire = false) else lease.close()
     }
 
+    /** Explicit lease for callers retaining a cache hit asynchronously. */
+    fun acquire(key: String): ResourceLease<SVGAVideoEntity>? {
+        val cacheLease = cache.acquire(key) ?: return null
+        return try {
+            val entity = cacheLease.value.entity
+            if (entity.isReleased) null else try { entity.retain() } catch (_: IllegalStateException) { null }
+        } finally { cacheLease.close() }
+    }
+
+    // Keep the historical raw accessor for immediate use. For asynchronous
+    // ownership use acquire(), or the parser's pinned delivery.
     fun get(key: String): SVGAVideoEntity? {
-        synchronized(lock) {
-            val current = bigResourceRef.get()
-            if (current != null && current.key == key) {
-                if (current.entity.isReleased) {
-                    bigResourceRef.compareAndSet(current, null)
-                } else {
-                    return current.entity
-                }
-            }
-            val entity = mCache?.get(key)
-            if (entity != null && entity.isReleased) {
-                mCache?.remove(key)
-                return null
-            }
-            return entity
-        }
+        val lease = cache.acquire(key) ?: return null
+        return try { lease.value.entity.takeUnless { it.isReleased } }
+        finally { lease.close() }
     }
 
-    fun remove(cacheKey: String) {
-        synchronized(lock) {
-            val current = bigResourceRef.get()
-            if (current != null && current.key == cacheKey) {
-                bigResourceRef.compareAndSet(current, null)
-                current.entity.detachCache()
-            }
-            mCache?.remove(cacheKey)
-        }
+    internal fun beginDelivery(key: String): SVGAVideoEntity? {
+        val lease = cache.acquire(key) ?: return null
+        return try {
+            val entity = lease.value.entity
+            if (entity.isReleased) null else try { entity.also { it.beginDelivery() } } catch (_: IllegalStateException) { null }
+        } finally { lease.close() }
     }
 
-    fun clear() {
-        synchronized(lock) {
-            clearBigEntity()
-            mCache?.evictAll()
-        }
-    }
+    fun remove(cacheKey: String) = cache.remove(cacheKey)
+    fun clear() = cache.clear()
 
-    fun clearBigEntity() {
-        val current = bigResourceRef.getAndSet(null)
-        current?.entity?.detachCache()
-    }
-
-    fun isBigEntity(entity: SVGAVideoEntity?): Boolean {
-        if (entity == null) return false
-        val current = bigResourceRef.get()
-        return current != null && current.entity === entity
-    }
-
-    fun isBigEntity(key: String?): Boolean {
-        if (key == null) return false
-        val current = bigResourceRef.get()
-        return current != null && current.key == key
-    }
+    // Compatibility shims. There is no unbudgeted large-resource slot now.
+    fun clearBigEntity() = Unit
+    fun isBigEntity(entity: SVGAVideoEntity?): Boolean = false
+    fun isBigEntity(key: String?): Boolean = false
 
     fun trimCache(level: Int) {
-        synchronized(lock) {
-            val c = mCache ?: return
-            val maxSize = c.maxSize()
-            when (level) {
-                ComponentCallbacks2.TRIM_MEMORY_RUNNING_MODERATE -> c.trimToSize((maxSize * 0.8f).toInt())
-                ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW -> c.trimToSize((maxSize * 0.7f).toInt())
-                ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL -> c.trimToSize((maxSize * 0.3f).toInt())
-                else -> clear()
-            }
+        val size = cache.stats().maxBytes
+        when (level) {
+            ComponentCallbacks2.TRIM_MEMORY_RUNNING_MODERATE -> cache.trimToSize(size * 8 / 10)
+            ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW -> cache.trimToSize(size * 7 / 10)
+            ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL -> cache.trimToSize(size * 3 / 10)
+            else -> clear()
         }
     }
 }

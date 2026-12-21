@@ -28,13 +28,7 @@ open class SVGAImageView @JvmOverloads constructor(
     var startAfterAttached: Boolean = false
 
     override fun setVideoItem(videoItem: CoreEntity?) {
-        val entity = when (videoItem) {
-            null -> null
-            is SVGAVideoEntity -> videoItem
-            else -> SVGAVideoEntity(videoItem)
-        }
-        updateBinding(entity)
-        super.setVideoItem(entity)
+        setVideoItem(videoItem, CoreDynamicEntity())
     }
 
     override fun setVideoItem(videoItem: CoreEntity?, dynamicItem: CoreDynamicEntity?) {
@@ -43,28 +37,27 @@ open class SVGAImageView @JvmOverloads constructor(
             is SVGAVideoEntity -> videoItem
             else -> SVGAVideoEntity(videoItem)
         }
-        updateBinding(entity)
         super.setVideoItem(entity, dynamicItem)
     }
 
     override fun setImageDrawable(drawable: Drawable?) {
-        super.setImageDrawable(drawable)
-        if (drawable == null) {
-            updateBinding(null)
+        val next = (drawable as? CoreDrawable)?.videoItem as? SVGAVideoEntity
+        val previous = currentEntity
+        if (next === previous) {
+            super.setImageDrawable(drawable)
+            return
         }
-    }
-
-    private fun updateBinding(newEntity: SVGAVideoEntity?) {
-        val old = currentEntity
-        if (old === newEntity) return
-        currentEntity = newEntity
-        old?.detachView(this)
-        newEntity?.attachView(this)
-    }
-
-    override fun clear() {
-        super.clear()
-        updateBinding(null)
+        next?.attachView(this)
+        try {
+            stopAnimation(false)
+            super.setImageDrawable(drawable)
+            currentEntity = next
+        } catch (error: Throwable) {
+            next?.detachView(this)
+            throw error
+        }
+        // Stop/remove the previous drawable before releasing its ownership.
+        previous?.detachView(this)
     }
 
     override fun onAttachedToWindow() {
@@ -77,9 +70,7 @@ open class SVGAImageView @JvmOverloads constructor(
 
     override fun onDetachedFromWindow() {
         super.onDetachedFromWindow()
-        if (clearsAfterDetached) {
-            updateBinding(null)
-        }
+        // Base clear() removes the drawable and releases the view claim.
     }
 
     fun startAnimationFromAppointFrame(videoItem: CoreEntity?, frame: Int) {

@@ -29,7 +29,7 @@ class BenchmarkRunner internal constructor(
     private val background: java.util.concurrent.ExecutorService,
 ) : AutoCloseable {
     constructor(activity: Activity, preview: FrameLayout) : this(activity, preview,
-        listOf(SvgaNextBenchmarkEngine(activity), OfficialBenchmarkEngine(activity)), Executors.newSingleThreadExecutor())
+        listOf(SvgaNextBenchmarkEngine(activity), OfficialBenchmarkEngine(activity), OfficialBenchmarkEngine(activity, cacheRepeats = true)), Executors.newSingleThreadExecutor())
     private val handler = Handler(Looper.getMainLooper())
     private val active = AtomicBoolean(true)
     private var phase = 0
@@ -38,6 +38,7 @@ class BenchmarkRunner internal constructor(
     private var playback: BenchmarkPlayback? = null
     private var extraPlaybacks: List<BenchmarkPlayback> = emptyList()
     private var recorder: DrawRecorder? = null
+    private var fullscreenHost: FrameLayout? = null
     private var frameCallback: Choreographer.FrameCallback? = null
     private lateinit var config: BenchmarkConfig
     private lateinit var progress: (String) -> Unit
@@ -91,7 +92,7 @@ class BenchmarkRunner internal constructor(
         if (!active.get()) return
         currentEngineIndex = index
         if (index == engineOrder.size) { finish(); return }
-        engines.forEach {
+        engines.filterNot { it in closedEngines }.forEach {
             it.clearCache()
             it.clearDiskCache()
         }
@@ -186,7 +187,11 @@ class BenchmarkRunner internal constructor(
             BenchmarkScenario.FULLSCREEN -> {
                 val p = loaded.createPlayback(activity, draws)
                 playbacks.add(p)
-                preview.addView(p.view, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+                val root = activity.findViewById<FrameLayout>(android.R.id.content)
+                val host = FrameLayout(activity).apply { setBackgroundColor(android.graphics.Color.BLACK) }
+                fullscreenHost = host
+                root.addView(host, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+                host.addView(p.view, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
                 p.start()
             }
             BenchmarkScenario.DOWNSAMPLE_WIDGET -> {
@@ -221,7 +226,7 @@ class BenchmarkRunner internal constructor(
         // Exclude initial attach/layout/class initialization from the playback window.
         handler.postDelayed({
             if (!active.get()) return@postDelayed
-            draws.begin()
+            draws.begin(playbacks.map { it.view.width to it.view.height })
             var previous = 0L
             val callback = object : Choreographer.FrameCallback {
                 override fun doFrame(time: Long) {
@@ -252,7 +257,7 @@ class BenchmarkRunner internal constructor(
     }
 
     private fun finish() {
-        val data = JSONObject().put("schema", "svga-next-performance-v2")
+        val data = JSONObject().put("schema", "svga-next-performance-v3")
             .put("captured_at_utc", SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }.format(Date()))
             .put("device", JSONObject().put("model", Build.MODEL).put("manufacturer", Build.MANUFACTURER).put("sdk", Build.VERSION.SDK_INT))
             .put("debuggable", activity.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0)
@@ -265,7 +270,7 @@ class BenchmarkRunner internal constructor(
             .put("partial", reports.any { it.optString("status") != "complete" })
             .put("audio_policy", "Both public shared SoundManagers initialized before measurement; volume zero; preparation remains measured")
             .put("definitions", JSONObject().put("kernel", "asset/URL decode to prepared main-thread callback; no parsed entity cache")
-                .put("repeat", "same source after one unmeasured load; SVGA-Next full-resolution runtime cache vs upstream parser")
+                .put("repeat", "same source after one unmeasured load; SVGA-Next full-resolution runtime cache vs upstream parser vs upstream with full-resolution lease cache (same nominal 32 MiB; weight estimates differ)")
                 .put("draw_fps", "actual View.onDraw calls per second across active benchmark views; bounded by animation source FPS per view, not screen refresh")
                 .put("on_draw", "CPU recording time inside View.onDraw; excludes GPU/presentation")
                 .put("main_interval", "Choreographer callback intervals; not official FrameMetrics jank")
@@ -302,6 +307,8 @@ class BenchmarkRunner internal constructor(
         extraPlaybacks.forEach { it.close() }
         extraPlaybacks = emptyList()
         preview.removeAllViews()
+        fullscreenHost?.let { host -> (host.parent as? android.view.ViewGroup)?.removeView(host) }
+        fullscreenHost = null
         held?.close(); held = null
     }
 

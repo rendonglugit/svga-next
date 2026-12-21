@@ -1,7 +1,7 @@
 # SVGA-Next
 
 <p align="center">
-  <strong>面向现代 Android 的下一代高性能、生命周期感知且无内存泄漏的 SVGA 播放与资源管理库</strong>
+  <strong>面向现代 Android 的下一代高性能、生命周期感知且注重资源生命周期安全的 SVGA 播放与资源管理库</strong>
 </p>
 
 <p align="center">
@@ -43,7 +43,7 @@
 - **纯净的 URL 磁盘预取与在途请求合并**：`prefetchToDisk` 仅预热磁盘，不预先分配位图或占用声音采样；同 URL 并发共享单次传输并支持独立取消。
 - **View 生命周期感知**：View 重绑立即释放旧引用；隐藏或离开窗口时，已显示资源延后到主线程队列清理，快速恢复可零重载保留原播放对象；旧解码结果绝不会覆盖新绑定。
 - **独立音频流跟踪**：Drawable 的音频 `streamId` 分开存放，`SVGASoundManager` 校验池代次，多 View 共享资源时可独立停止声音。
-- **遮罩内存泄漏修复**：复用 `shareMatteCanvas` / `sharedMatteBitmap`，彻底修复官方原版每帧重建遮罩位图导致 PSS 暴涨的缺陷。
+- **遮罩分配热点修复**：复用 `shareMatteCanvas` / `sharedMatteBitmap`，修复官方每帧重建遮罩位图的分配热点。
 - **存量 0 代码平替（`svga-compat`）**：完整保留 `com.opensource.svgaplayer.*` 包名、XML `app:source`、`SVGAActivitiesCache`、断崖式释放与 Safe-Clear 保护及 `@JvmStatic` Java 静态互调。
 
 > [!NOTE]
@@ -162,7 +162,8 @@ svgaView.clearRequest()
 在工程根 `build.gradle.kts` 中配置 Gradle 依赖替换规则，无需修改任何业务代码与 XML 布局：
 
 ```kotlin
-configurations.all {
+// app/build.gradle.kts (consuming module)
+configurations.configureEach {
     resolutionStrategy.dependencySubstitution {
         substitute(module("com.github.yyued:SVGAPlayer-Android"))
             .using(module("io.github.rendonglugit:svga-compat:0.1.3"))

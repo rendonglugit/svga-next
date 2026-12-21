@@ -41,6 +41,7 @@ class SvgaCompatTest {
     fun setUp() {
         context = RuntimeEnvironment.getApplication()
         SVGAActivitiesCache.instance.clear()
+        SVGAActivitiesCache.instance.setMaxSize(20 * 1024 * 1024)
     }
 
     @Test
@@ -120,6 +121,95 @@ class SvgaCompatTest {
         SVGAActivitiesCache.instance.remove(key)
         assertFalse(entity.isCachedInPool)
         assertTrue(entity.isReleased)
+    }
+
+    @Test
+    fun cacheDeliverySurvivesEvictionBeforeMainCallback() {
+        val entity = SVGAVideoEntity(testMovie(), context.cacheDir)
+        val cache = SVGAActivitiesCache.instance
+        val key = "queued-hit"
+        cache.put(key, entity)
+        val view = SVGAImageView(context)
+        var delivered = false
+        SVGAParser(context).decodeFromInputStream(ByteArrayInputStream(byteArrayOf()), key,
+            object : SVGAParser.ParseCompletion {
+                override fun onComplete(videoItem: SVGAVideoEntity) {
+                    assertSame(entity, videoItem)
+                    assertFalse(videoItem.isReleased)
+                    view.setVideoItem(videoItem)
+                    delivered = true
+                }
+                override fun onError() { fail("cache hit must not decode") }
+            }, closeInputStream = true)
+        cache.remove(key)
+        assertFalse(entity.isReleased)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertTrue(delivered)
+        assertFalse(entity.isReleased)
+        view.clear()
+        assertTrue(entity.isReleased)
+    }
+
+    @Test
+    fun retainedRawEntitySurvivesCacheRemovalUntilClientCloses() {
+        val entity = SVGAVideoEntity(testMovie(), context.cacheDir)
+        val cache = SVGAActivitiesCache.instance
+        cache.put("first", entity)
+        cache.put("second", entity)
+        val retained = cache.acquire("first")!!
+        cache.remove("first")
+        assertFalse(entity.isReleased)
+        cache.remove("second")
+        assertFalse(entity.isReleased)
+        retained.close()
+        assertTrue(entity.isReleased)
+    }
+
+    @Test
+    fun oversizedEntityDoesNotBypassBudgetAndCanStillBind() {
+        val entity = SVGAVideoEntity(testMovie(), context.cacheDir)
+        val cache = SVGAActivitiesCache.instance
+        cache.setMaxSize(1)
+        cache.put("large", entity)
+        assertEquals(0, cache.stats().entryCount)
+        assertFalse(entity.isReleased)
+        val view = SVGAImageView(context)
+        view.setImageDrawable(SVGADrawable(entity))
+        assertTrue(entity.isBoundToActiveView)
+        view.setImageDrawable(null)
+        assertTrue(entity.isReleased)
+    }
+
+    @Test
+    fun concurrentSameKeyInputStreamsShareOneDecodeAndCloseJoinedStream() {
+        val executor = ThreadPoolExecutor(1, 1, 0L, TimeUnit.MILLISECONDS, LinkedBlockingQueue())
+        SVGAParser.setThreadPoolExecutor(executor)
+        try {
+            val bytes = ByteArrayOutputStream().use { out ->
+                DeflaterOutputStream(out).use { it.write(MovieEntity.ADAPTER.encode(testMovie())) }
+                out.toByteArray()
+            }
+            val results = mutableListOf<SVGAVideoEntity>()
+            val callback = object : SVGAParser.ParseCompletion {
+                override fun onComplete(videoItem: SVGAVideoEntity) { results.add(videoItem) }
+                override fun onError() { fail("Unexpected decode error") }
+            }
+            val key = "same-key"
+            var joinedClosed = false
+            val joined = object : ByteArrayInputStream(byteArrayOf()) {
+                override fun close() { joinedClosed = true; super.close() }
+            }
+            SVGAParser(context).decodeFromInputStream(ByteArrayInputStream(bytes), key, callback, closeInputStream = true)
+            SVGAParser(context).decodeFromInputStream(joined, key, callback, closeInputStream = true)
+            assertTrue(joinedClosed)
+            executor.submit {}.get(5, TimeUnit.SECONDS)
+            shadowOf(Looper.getMainLooper()).idle()
+            assertEquals(2, results.size)
+            assertSame(results[0], results[1])
+        } finally {
+            SVGAParser.setThreadPoolExecutor(Executors.newFixedThreadPool(4) as ThreadPoolExecutor)
+            executor.shutdownNow()
+        }
     }
 
     @Test

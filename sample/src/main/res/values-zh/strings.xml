@@ -50,7 +50,7 @@
 
     <!-- CompatDemoActivity -->
     <string name="compat_title">svga-compat 兼容模式演示</string>
-    <string name="compat_subtitle">使用原始 com.opensource.svgaplayer 包名、旧版 SVGAParser 与 SVGAImageView。展示 Safe-Clear 在手动调用 clear() 时的防崩溃保护。</string>
+    <string name="compat_subtitle">使用旧版 SVGAPlayer 导入方式、旧版 SVGAParser 与 SVGAImageView。展示 Safe-Clear 在手动调用 clear() 时的防崩溃保护。</string>
     <string name="compat_status_ready">状态：就绪</string>
     <string name="compat_btn_heartbeat">加载并播放心跳 (heartbeat.svga)</string>
     <string name="compat_btn_audio">加载并播放音频 (jojo_audio.svga)</string>

@@ -35,7 +35,7 @@ class SvgaLoaderTest {
 
     @Before fun setUp() {
         decoder = FakeVideoDecoder()
-        loader = SvgaLoader(context, SvgaConfig(32), decoder) {
+        loader = SvgaLoader(context, SvgaConfig(4096), decoder) {
             disposed.add(it)
             it.clear()
         }
@@ -99,6 +99,20 @@ class SvgaLoaderTest {
         loader.load(request) { leases.add(it.getOrThrow()) }
         loader.load(SvgaRequest(SvgaSource.Asset("other.svga"))) { leases.add(it.getOrThrow()) }
         assertEquals(2, decoder.calls.size)
+    }
+
+    @Test fun liveResourceStatsIncludeEvictedClientUntilClose() {
+        val video = emptyVideo(context)
+        loader.load(request) { leases.add(it.getOrThrow()) }
+        decoder.calls.single().succeed(video)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(1, loader.liveResourceStats().entityCount)
+        assertTrue(loader.liveResourceStats().estimatedBytes > 1L)
+        loader.clearMemoryCache()
+        assertEquals(0, loader.stats().entryCount)
+        assertEquals(1, loader.liveResourceStats().entityCount)
+        leases.single().close()
+        assertEquals(0, loader.liveResourceStats().entityCount)
     }
 
     @Test fun cancellationAfterQueueingSuccessReleasesUndeliveredLease() {
@@ -210,7 +224,7 @@ class SvgaLoaderTest {
         loader.close()
         val previous = emptyVideo(context)
         val attempts = mutableListOf<SVGAVideoEntity>()
-        loader = SvgaLoader(context, SvgaConfig(1), decoder) { video ->
+        loader = SvgaLoader(context, SvgaConfig(previous.estimatedCacheWeightBytes), decoder) { video ->
             attempts.add(video)
             if (video === previous) throw IllegalStateException("Simulated platform cleanup failure")
             video.clear()

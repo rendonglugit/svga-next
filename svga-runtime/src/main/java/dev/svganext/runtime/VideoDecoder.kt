@@ -22,12 +22,10 @@ internal class ParserVideoDecoder(context: Context) : VideoDecoder {
         }
         val cancel = when (val source = request.source) {
             is SvgaSource.Asset -> {
-                parser.decodeFromAssets(source.path, callback)
-                null
+                parser.decodeFromAssetsCancellable(source.path, callback)
             }
             is SvgaSource.File -> {
-                parser.decodeFromFile(source.file, callback)
-                null
+                parser.decodeFromFileCancellable(source.file, callback)
             }
             is SvgaSource.Url -> parser.decodeFromURL(URL(source.url), callback)
         }

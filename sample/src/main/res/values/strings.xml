@@ -50,7 +50,7 @@
 
     <!-- CompatDemoActivity -->
     <string name="compat_title">svga-compat Legacy Demo</string>
-    <string name="compat_subtitle">Uses legacy com.opensource.svgaplayer imports, SVGAParser &amp; SVGAImageView. Demonstrates Safe-Clear protection when calling clear().</string>
+    <string name="compat_subtitle">Uses legacy SVGAPlayer imports, SVGAParser &amp; SVGAImageView. Demonstrates Safe-Clear protection when calling clear().</string>
     <string name="compat_status_ready">Status: Ready</string>
     <string name="compat_btn_heartbeat">Load &amp; Play Heartbeat (heartbeat.svga)</string>
     <string name="compat_btn_audio">Load &amp; Play Audio (jojo_audio.svga)</string>

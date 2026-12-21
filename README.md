@@ -1,7 +1,7 @@
 # SVGA-Next
 
 <p align="center">
-  <strong>Next-Generation High-Performance, Lifecycle-Aware, Leak-Free SVGA Player &amp; Resource Runtime for Android</strong>
+  <strong>Next-Generation High-Performance, Lifecycle-Aware, Resource-Safe SVGA Player &amp; Resource Runtime for Android</strong>
 </p>
 
 <p align="center">
@@ -26,9 +26,9 @@ It uses an independent `dev.svganext.*` namespace so it can run side-by-side wit
 - **Explicit Ownership (`ResourceLease`)**: Every successful load transfers an independent client lease. Cache eviction never invalidates actively playing views; cancellation releases undelivered leases cleanly.
 - **Byte-Sized LRU Cache & Active Protection**: Budgets memory by estimated decoded bitmap + encoded bytes (`ByteSizedCache`). In-use animations are never evicted while playing; idle entries expire cleanly.
 - **Request Coalescing & Pure Disk Prefetch**: Concurrent requests for the same source share a single decode/download. `prefetchToDisk` warms disk cache without allocating Bitmaps or `SoundPool` samples.
-- **Flattened Frame Data & Zero-Allocation Draw Path**: `SVGAVideoSpriteFrameEntity` packs affine matrix, alpha, and layout bounds into an unboxed `FloatArray(11)`, eliminating thousands of `Matrix` and `SVGARect` allocations per animation.
+- **Flattened Frame Data & Reduced Frame Allocations**: `SVGAVideoSpriteFrameEntity` packs affine matrix, alpha, and layout bounds into an unboxed `FloatArray(11)`, eliminating thousands of `Matrix` and `SVGARect` allocations per animation.
 - **Fine-Grained I/O & Atomic Cache Staging**: Per-key `KeyedFileLocks` replace the global file lock; `publishCacheFile` and temp-dir staging prevent half-written/corrupt disk caches (with automatic self-healing).
-- **Matte Memory Leak Fix**: Reuses `shareMatteCanvas` / `sharedMatteBitmap` instead of reallocating matte bitmaps every frame (`+1.70 MiB` PSS vs `+27.35 MiB` upstream in 3s matte playback).
+- **Matte Allocation Fix**: Reuses `shareMatteCanvas` / `sharedMatteBitmap` instead of reallocating matte bitmaps every frame (`+1.70 MiB` PSS vs `+27.35 MiB` upstream in 3s matte playback).
 - **Independent Audio Stream Tracking**: Each `SVGADrawable` tracks its own audio `streamId`, and `SVGASoundManager` validates pool generation atomically so shared entities can stop audio independently.
 - **0-Code-Change Compatibility (`svga-compat`)**: Keeps `com.opensource.svgaplayer.*` package names, XML `app:source`, `SVGAActivitiesCache`, Safe-Clear protection, and `@JvmStatic` Java interop.
 
@@ -36,7 +36,7 @@ It uses an independent `dev.svganext.*` namespace so it can run side-by-side wit
 
 Measured on Pixel 8 (API 37) with identical `0.1.3` debug APK, 1 warmup, 5 load samples, and 3s playback window ([full dataset & methodology](docs/benchmarks/RESULTS.md)):
 
-| Scenario | Implementation | Cold Parse Median | Reload Median | Process PSS Delta |
+| Scenario | Implementation | Warmed Parse Median | Reload Median | Process PSS Delta |
 |---|---|---:|---:|---:|
 | `Castle.svga` (`NORMAL`, 480×270) | **SVGA-Next `0.1.3`** | 56.28 ms | **0.133 ms** | +8.41 MiB |
 | `Castle.svga` (`NORMAL`, 480×270) | Official (`662d0dc`) | 67.75 ms | 60.557 ms | +7.83 MiB |
@@ -167,7 +167,8 @@ val cancelPrefetch = SVGAParser(context).prefetchToDisk(url) { result ->
 Replace the upstream dependency via Gradle dependency substitution without changing any Kotlin/Java imports or XML layouts:
 
 ```kotlin
-configurations.all {
+// app/build.gradle.kts (consuming module)
+configurations.configureEach {
     resolutionStrategy.dependencySubstitution {
         substitute(module("com.github.yyued:SVGAPlayer-Android"))
             .using(module("io.github.rendonglugit:svga-compat:0.1.3"))

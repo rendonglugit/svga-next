@@ -43,7 +43,7 @@ class PerformanceActivity : Activity() {
     private lateinit var previewSvgaNextBtn: Button
     private lateinit var previewOfficialBtn: Button
     private var activePreviewPlayer: View? = null
-    private val cells = LinkedHashMap<String, Pair<TextView, TextView>>()
+    private val cells = LinkedHashMap<String, List<TextView>>()
     private var runner: BenchmarkRunner? = null
     private var report: JSONObject? = null
     private var svgaNextFirst = true
@@ -200,19 +200,19 @@ class PerformanceActivity : Activity() {
         // 指标表格
         val table = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(8), 0, 0) }
         body.addView(table)
-        table.addView(metricRow("指标", "SVGA-Next", "官方", header = true))
+        table.addView(metricRow("指标", "SVGA-Next", "官方", "官方+缓存", header = true))
         listOf(
             "parse" to "内核/网络解析中位 / P95 ms", "repeat" to "重复加载中位 / P95 ms",
             "fps" to "实际绘制 / 素材 FPS", "draw" to "onDraw P95 ms", "interval" to "主线程帧间隔 P95 ms",
-            "resource" to "位图+编码估算 MiB", "cache" to "重复加载缓存 KiB",
+            "resource" to "位图+编码估算 MiB", "cache" to "重复加载缓存权重 KiB",
             "java" to "Java 堆快照变化 MiB", "pss" to "进程 PSS 变化 MiB"
         ).forEach { (id, label) ->
-            val row = metricRow(label, "—", "—")
-            cells[id] = row.getChildAt(1) as TextView to (row.getChildAt(2) as TextView)
+            val row = metricRow(label, "—", "—", "—")
+            cells[id] = (1..3).map { row.getChildAt(it) as TextView }
             table.addView(row)
         }
 
-        body.addView(text("测试说明：\n1. 普通页面：标准分辨率单 View 渲染对比。\n2. 全屏：全屏画布 Canvas 吞吐与掉帧率对比。\n3. 列表复用：6 个并发 View 模拟 Feed/礼物列表复用与多 View 共享。\n4. 大图小控件：64×64 dp 小控件测试降采样能力与 Bitmap 内存节约。\n测试启动前与各引擎开始前均自动执行深度 GC 归一化。测试期间视窗实时展示实测画面，测试完成后持续回放当前动画。", 11f))
+        body.addView(text("测试说明：\n1. 普通页面：标准分辨率单 View 渲染对比。\n2. 全屏：内容区实际画布，导出实际 View 尺寸。\n3. 六 View：同一已解析实体共播（不代表滚动重绑或并发解码）。\n4. 大图小控件：64×64 dp 小控件测试降采样能力与 Bitmap 内存节约。\n测试启动前与各引擎开始前均自动执行深度 GC 归一化。测试期间视窗实时展示实测画面，测试完成后持续回放当前动画。", 11f))
         if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) body.addView(text("当前为调试构建。结果用于本场景对比，不代表发布版或所有设备。", 11f))
 
         setContentView(scroll)
@@ -405,7 +405,7 @@ class PerformanceActivity : Activity() {
         stopCurrentPreview()
         preview.removeAllViews()
         report = null
-        cells.values.forEach { it.first.text = "—"; it.second.text = "—" }
+        cells.values.flatten().forEach { it.text = "—" }
 
         val selectedScenario = scenarios[scenarioSpinner.selectedItemPosition]
         val selectedSource = if (sourceSpinner.selectedItemPosition < sources.size) {
@@ -497,7 +497,12 @@ class PerformanceActivity : Activity() {
         }
         val svgaNext = render(byId["svga-next"] ?: checkNotNull(byId["readable"]))
         val official = render(checkNotNull(byId["official"]))
-        cells.forEach { (key, pair) -> pair.first.text = svgaNext[key]; pair.second.text = official[key] }
+        val officialCache = byId["official-cache"]?.let(::render)
+        cells.forEach { (key, columns) ->
+            columns[0].text = svgaNext[key]
+            columns[1].text = official[key]
+            columns[2].text = officialCache?.get(key) ?: "—"
+        }
         val failures = byId.values.filter { it.optString("status", "complete") != "complete" }
         status.text = if (failures.isNotEmpty()) "测试结束 · ${failures.joinToString { "${it.getString("label")}：${it.optString("error")}" }}"
             else if (previous) "上次实测 · ${data.getJSONObject("device").getString("model")} / API ${data.getJSONObject("device").getInt("sdk")}" else "实测完成 · ${data.getJSONObject("device").getString("model")} / API ${data.getJSONObject("device").getInt("sdk") }"
@@ -551,9 +556,9 @@ class PerformanceActivity : Activity() {
     private fun writeState(state: String, error: String? = null) = File(folder, "status.json").writeText(JSONObject().put("state", state).put("error", error ?: JSONObject.NULL).toString())
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
     private fun text(value: String, size: Float, color: Int = Color.rgb(65, 75, 90)) = TextView(this).apply { text = value; textSize = size; setTextColor(color); setPadding(0, dp(3), 0, dp(3)) }
-    private fun metricRow(label: String, left: String, right: String, header: Boolean = false) = LinearLayout(this).apply {
+    private fun metricRow(label: String, left: String, right: String, control: String, header: Boolean = false) = LinearLayout(this).apply {
         if (header) setBackgroundColor(Color.rgb(225, 234, 245))
-        listOf(label, left, right).forEachIndexed { index, value ->
+        listOf(label, left, right, control).forEachIndexed { index, value ->
             addView(text(value, if (header) 13f else 12f).apply { if (index > 0) gravity = Gravity.CENTER }, LinearLayout.LayoutParams(0, -2, if (index == 0) 1.5f else 1f))
         }
     }

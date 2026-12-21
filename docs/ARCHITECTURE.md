@@ -51,6 +51,10 @@ View detach、临时 detach 或不可见时立即取消未交付请求；已显�
 
 ## 预算和并发限制
 
-`cachedBytes` 只统计当前缓存持有的估算资源大小。正在播放但已被淘汰的实体不在此数中，仍会占用实际内存。估算主要计入已解码位图及尚未释放的编码数据（实体在 `prepare` 完成后即释放 `movieItem`），不包括完整对象图、GPU、native 声音内存。
+`cachedBytes` 只统计当前缓存持有的估算资源大小。正在播放但已被淘汰的实体不在此数中，仍会占用实际内存。缓存预算改为 estimatedCacheWeightBytes，包含位图、编码数据及帧、Shape、音频元数据近似；另保留 estimatedMemoryBytes 用于旧测量口径。liveResourceStats 统计仍由 cache 或 client 持有的实体及近似权重。原位图/编码估算计入已解码位图及尚未释放的编码数据（实体在 `prepare` 完成后即释放 `movieItem`），不包括完整对象图、GPU、native 声音内存。
 
-默认工作线程数有界，任务排队不代表总待处理请求有硬上限。大型或大量不同动画仍需业务层节制请求，并在真实设备上测量。首版没有引入帧转置、激进位图降质或音频格式裁剪。
+默认解码与网络线程池各 4 线程、64 个排队任务；超载通过错误回调快速失败。默认输入 32 MiB、展开 128 MiB、ZIP 4096 条目，可通过 SVGAParser.setDecodeLimits 调整；资源权重和 128 项缓存上限不是总进程内存硬限制。大型或大量不同动画仍需业务层节制请求，并在真实设备上测量。首版没有引入帧转置、激进位图降质或音频格式裁剪。
+
+### Compat 原始实体的迁移边界
+
+普通可缓存请求共用 ByteSizedCache，兼容层交付前临时 pin，回调中绑定 View 或 `retain()` 获得显式 ResourceLease。需要异步保存尚未绑定的旧 API 实体时，必须在回调内 retain，并在结束时 close；直接 get() 仅即时访问，使用 acquire() 获得可跨线程/排队的 lease。大实体超过预算不进入缓存；没有活跃绑定的非缓存 raw 结果由调用方 clear。用户显式关闭 Safe-Clear 仍可能使其他持有者失效。自定义下载器、PlayCallback、needCache=false 单独解码以保留语义。

@@ -54,7 +54,7 @@ class ManagedSvgaImageViewTest {
         assertTrue("Fixture must show its view", view.isShown)
         assertEquals("Fixture window must be visible", View.VISIBLE, view.windowVisibility)
         decoder = FakeVideoDecoder()
-        loader = SvgaLoader(activity, SvgaConfig(32), decoder) { disposed.add(it); it.clear() }
+        loader = SvgaLoader(activity, SvgaConfig(4096), decoder) { disposed.add(it); it.clear() }
     }
 
     @After fun tearDown() {

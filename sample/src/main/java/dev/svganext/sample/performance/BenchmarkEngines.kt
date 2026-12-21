@@ -2,6 +2,11 @@
 package dev.svganext.sample.performance
 
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
+import dev.svganext.core.ByteSizedCache
+import dev.svganext.core.ResourceLease
+import java.util.concurrent.atomic.AtomicBoolean
 import android.graphics.Canvas
 import android.os.SystemClock
 import android.view.View
@@ -112,19 +117,27 @@ class SvgaNextBenchmarkEngine(private val context: Context) : BenchmarkEngine {
     }
 }
 
-class OfficialBenchmarkEngine(private val context: Context) : BenchmarkEngine {
-    override val id = "official"
-    override val label = "官方 SVGAPlayer"
+class OfficialBenchmarkEngine(private val context: Context, private val cacheRepeats: Boolean = false) : BenchmarkEngine {
+    override val id = if (cacheRepeats) "official-cache" else "official"
+    override val label = if (cacheRepeats) "官方 + 实体缓存" else "官方 SVGAPlayer"
+    private val cache = ByteSizedCache<String, LoadedBenchmarkAnimation>(32L * 1024 * 1024,
+        { it.estimatedBytes.coerceAtLeast(1L) }) { it.close() }
+    private var closed = false
     init {
         dev.svganext.upstream.SVGASoundManager.init()
         dev.svganext.upstream.SVGASoundManager.setVolume(0f)
         dev.svganext.upstream.SVGACache.onCreate(context)
     }
 
-    override fun kernelLoad(config: BenchmarkConfig, callback: (Result<LoadedBenchmarkAnimation>) -> Unit): CancelHandle {
+    override fun kernelLoad(config: BenchmarkConfig, callback: (Result<LoadedBenchmarkAnimation>) -> Unit): CancelHandle =
+        load(config, sampleSize = true, callback)
+
+    private fun load(config: BenchmarkConfig, sampleSize: Boolean, callback: (Result<LoadedBenchmarkAnimation>) -> Unit): CancelHandle {
+        dev.svganext.upstream.SVGASoundManager.init()
+        dev.svganext.upstream.SVGASoundManager.setVolume(0f)
         val first = AtomicReference<OfficialVideo?>()
         val parser = OfficialParser(context)
-        parser.setFrameSize(config.width, config.height)
+        if (sampleSize) parser.setFrameSize(config.width, config.height)
         val completion = object : OfficialParser.ParseCompletion {
             override fun onComplete(videoItem: OfficialVideo) {
                 // Observe at most one result without clearing a duplicate of the first entity.
@@ -145,11 +158,40 @@ class OfficialBenchmarkEngine(private val context: Context) : BenchmarkEngine {
         }
     }
 
-    override fun repeatedLoad(config: BenchmarkConfig, callback: (Result<LoadedBenchmarkAnimation>) -> Unit) = kernelLoad(config, callback)
-    override fun clearCache() = Unit // The pinned upstream has no parsed-entity memory cache.
+    override fun repeatedLoad(config: BenchmarkConfig, callback: (Result<LoadedBenchmarkAnimation>) -> Unit): CancelHandle {
+        if (!cacheRepeats) return kernelLoad(config, callback)
+        val cancelled = AtomicBoolean(false)
+        val cacheKey = config.source.key
+        cache.acquire(cacheKey)?.let { lease ->
+            Handler(Looper.getMainLooper()).post {
+                if (cancelled.get() || closed) lease.close()
+                else callback(Result.success(CachedOfficialAnimation(lease)))
+            }
+            return CancelHandle { cancelled.set(true) }
+        }
+        // Same full-resolution reload policy and nominal byte budget as runtime.
+        val handle = load(config, sampleSize = false) { result ->
+            if (cancelled.get() || closed) result.getOrNull()?.close()
+            else callback(result.map { CachedOfficialAnimation(cache.putAndAcquire(cacheKey, it)) })
+        }
+        return CancelHandle { cancelled.set(true); handle.cancel() }
+    }
+    override fun clearCache() { if (!closed) cache.clear() }
     override fun clearDiskCache() = dev.svganext.upstream.SVGACache.clearCache()
-    override fun cachedBytes() = 0L
-    override fun close() = dev.svganext.upstream.SVGASoundManager.release()
+    override fun cachedBytes() = cache.stats().cachedBytes
+    override fun close() {
+        if (closed) return
+        closed = true
+        cache.close()
+        dev.svganext.upstream.SVGASoundManager.release()
+    }
+
+    private class CachedOfficialAnimation(private val lease: ResourceLease<LoadedBenchmarkAnimation>) : LoadedBenchmarkAnimation {
+        override val estimatedBytes get() = lease.value.estimatedBytes
+        override val sourceFps get() = lease.value.sourceFps
+        override fun createPlayback(context: Context, recorder: DrawRecorder) = lease.value.createPlayback(context, recorder)
+        override fun close() = lease.close()
+    }
 
     private class OfficialAnimation(private val video: OfficialVideo) : LoadedBenchmarkAnimation {
         private var closed = false

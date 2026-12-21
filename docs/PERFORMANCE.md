@@ -1,6 +1,6 @@
 # 性能对比页面
 
-示例 App 首页的“性能对比 · 官方 SVGAPlayer”进入本页。对比对象为 SVGA-Next 0.1.0 和官方源码固定提交 `662d0dc11824e35a3f3fcd247f491efce2bf5ec5`。
+示例 App 首页的“性能对比 · 官方 SVGAPlayer”进入本页。对比对象为 SVGA-Next 与官方源码固定提交 `662d0dc11824e35a3f3fcd247f491efce2bf5ec5`。
 
 页面可以选择 heartbeat、matteRect、Castle，执行 3/5/10 轮采样，并导出包含每轮原始值、设备、资源 SHA-256、尺寸、测试顺序和构建状态的 JSON。结果仅在真实运行后显示；超时/失败侧显示缺失值和错误，不能被当作零耗时。
 
@@ -25,7 +25,7 @@
 - **主线程回调间隔 P95**：Choreographer 连续回调的时间间隔，是主线程节奏观测，不是官方 FrameMetrics/JankStats 卡顿判定。
 - **位图+编码估算**：两边都使用 Bitmap allocation bytes 加仍保留的 encoded image/media bytes，不统计完整对象图、GPU 和 native 声音内存。
 - **重复加载缓存**：该负载结束前缓存拥有的字节。官方无此缓存，因此为 0；这代表缓存常驻成本，不代表官方播放不占内存。
-- **Java 堆/PSS 快照变化**：预热前与播放后的同一进程观测值。保留负值，不强制 GC，不能当作精确的 retained allocation、峰值或泄漏结论。
+- **Java 堆/PSS 快照变化**：预热前与播放后的同一进程观测值。保留负值，历史 0.1.3 测试在各引擎开始前执行 GC 归一化，不能当作精确的 retained allocation、峰值或泄漏结论。
 
 P95 使用 nearest-rank；5 次采样时 P95 就是本轮最大值。严谨性能结论应增加样本数、交换顺序、多设备并使用 release/profileable APK 和 Macrobenchmark/Perfetto。
 
@@ -47,3 +47,11 @@ adb shell am start -S -W -n dev.svganext.sample/.PerformanceActivity \
 上述 `-S` 只重启示例 App，确保命令实际执行指定资源，不复用旧页面结果。App 私有目录 `files/benchmarks/status.json` 标识运行、完成、失败或取消；`latest.json` 存最后一份结果。页面的导出按钮使用系统文件选择器保存同样的 JSON。真实设备记录放在本项目 [benchmarks](benchmarks/) 下；它们不是启动页面的预填分数。
 
 当前 APK 为 debug 构建，实测设备为 Pixel 8 / API 37。记录描述本次场景，不表示普遍更快或适用于所有设备。示例能运行短测，不替代生产环境长期基准。
+
+## 性能复核后的测量协议（尚未生成新真机数据）
+
+- 测试页面增加「官方 + 实体缓存」对照：官方解析器不修改，只在重复加载中使用 32 MiB 的全分辨率缓存；三方比较可区分缓存收益和内核收益（权重定义不同，记录实际命中情况）。导出保留三方原始采样。
+- FULLSCREEN 在 Activity 内容区铺满实际 View，导出 `actual_view_sizes_px`。历史 0.1.3 的 FULLSCREEN 仅解析目标为屏幕大小，实际预览区 360dp。LIST 仅同实体六 View 共播，不能当作并发首次加载或滚动场景。
+- 新 cache_owned_bytes 是预算权重（Next 含帧/Shape 近似权重），不要与旧版位图/编码字节直接相减。estimated_resource_bytes 保留旧口径。
+- 发布版对照须固定源码 SHA、素材 SHA、设备、实际尺寸、音频配置，随机/交叉引擎顺序，先测单次/重复/并发解码，再测实际帧时。应使用 release/profileable APK 和 Perfetto FrameTimeline；本页 onDraw/主线程回调仍不等于 GPU 或 JankStats。
+- 建议真实设备压力场景：30 秒 1/6/12 路相同及不同素材请求、快速滚动重绑/暂停恢复、退出后等待回收；记录队列拒绝/取消/命中、liveResourceStats、P50/P95/P99 首帧、FrameTimeline missed deadlines、Native/PSS 峰值与回收后稳定值，以及渲染和音频一致性。低中高端设备各做交叉多轮。未实际验证的数据不得填作通过。

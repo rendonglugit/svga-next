@@ -43,8 +43,8 @@ sealed class BenchmarkSource {
 
 enum class BenchmarkScenario(val label: String, val description: String) {
     NORMAL("普通页面", "标准尺寸单 View 播放"),
-    FULLSCREEN("全屏", "全屏铺满绘制，测试画布吞吐与掉帧"),
-    LIST("列表复用", "多 View 并发播放与模拟列表滚动重绑"),
+    FULLSCREEN("全屏内容区", "实际全屏内容区绘制，记录真实 View 尺寸"),
+    LIST("六 View 共播", "同一已解析实体并发绘制，不代表列表滚动或同时解码"),
     DOWNSAMPLE_WIDGET("大图小控件", "64×64 dp 小控件测试降采样解码")
 }
 
@@ -143,12 +143,13 @@ data class MemorySnapshot(val javaHeapBytes: Long, val nativeHeapBytes: Long, va
 }
 
 data class RenderMeasurements(val draws: Int, val durationMillis: Double, val drawDurationsMs: List<Double>,
-                              val mainFrameIntervalsMs: List<Double>) {
+                              val mainFrameIntervalsMs: List<Double>, val viewSizesPx: List<Pair<Int, Int>> = emptyList()) {
     val drawFps: Double get() = if (durationMillis > 0) draws * 1000.0 / durationMillis else 0.0
     fun toJson() = JSONObject().put("draw_count", draws).put("duration_ms", durationMillis)
         .put("draw_fps", drawFps).put("on_draw_p95_ms", BenchmarkStatistics.p95(drawDurationsMs) ?: JSONObject.NULL)
         .put("main_callback_interval_p95_ms", BenchmarkStatistics.p95(mainFrameIntervalsMs) ?: JSONObject.NULL)
         .put("on_draw_samples_ms", JSONArray(drawDurationsMs)).put("main_callback_intervals_ms", JSONArray(mainFrameIntervalsMs))
+        .put("actual_view_sizes_px", JSONArray(viewSizesPx.map { JSONObject().put("width", it.first).put("height", it.second) }))
 }
 
 /** Main-thread only. Counts actual View.onDraw calls, not animator updates or display refreshes. */
@@ -157,8 +158,10 @@ class DrawRecorder {
     private var active = false
     private val drawDurations = ArrayList<Double>()
     private val frameIntervals = ArrayList<Double>()
-    fun begin() {
+    private var viewSizes = emptyList<Pair<Int, Int>>()
+    fun begin(viewSizesPx: List<Pair<Int, Int>> = emptyList()) {
         check(!active)
+        viewSizes = viewSizesPx
         drawDurations.clear(); frameIntervals.clear()
         started = SystemClock.elapsedRealtimeNanos(); active = true
     }
@@ -168,7 +171,7 @@ class DrawRecorder {
         check(active)
         active = false
         return RenderMeasurements(drawDurations.size, (SystemClock.elapsedRealtimeNanos() - started) / 1_000_000.0,
-                                  drawDurations.toList(), frameIntervals.toList())
+                                  drawDurations.toList(), frameIntervals.toList(), viewSizes)
     }
     fun cancel() { active = false }
 }

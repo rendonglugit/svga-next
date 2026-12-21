@@ -156,6 +156,45 @@ class ByteSizedCacheTest {
         assertEquals(1, c.disposed.get())
     }
 
+    @Test fun cacheOnlyOversizedDoesNotStealOwnership() {
+        val cache = cache(2)
+        val v = Value(3)
+        assertNull(cache.putIfFitsAndAcquire("large", v))
+        assertEquals(0, v.disposed.get())
+        assertEquals(0, cache.stats().entryCount)
+        cache.close()
+    }
+
+    @Test fun entryLimitEvictsIdleZeroWeightEntriesButKeepsClientLeases() {
+        val cache = ByteSizedCache<String, Value>(100, { it.bytes }, retainActive = true) { it.disposed.incrementAndGet() }
+        cache.setMaxEntries(2)
+        val active = Value(0)
+        val a = cache.putAndAcquire("active", active)
+        val idle = Value(0)
+        cache.putAndAcquire("idle", idle).close()
+        cache.putAndAcquire("new", Value(0)).close()
+        assertEquals(2, cache.stats().entryCount)
+        assertEquals(1, idle.disposed.get())
+        cache.remove("active")
+        assertSame(active, a.value)
+        assertEquals(0, active.disposed.get())
+        a.close()
+        assertEquals(1, active.disposed.get())
+        cache.close()
+    }
+
+    @Test fun resizePreservesAcquiredLease() {
+        val cache = cache(10)
+        val value = Value(8)
+        val lease = cache.putAndAcquire("a", value)
+        cache.resize(1)
+        assertNull(cache.acquire("a"))
+        assertEquals(0, value.disposed.get())
+        lease.close()
+        assertEquals(1, value.disposed.get())
+        cache.close()
+    }
+
     @Test fun oversizedResourceIsOwnedByReturnedClientOnly() {
         val cache = cache(2)
         val value = Value(3)

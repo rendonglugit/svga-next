@@ -61,6 +61,7 @@ open class SVGAVideoEntity {
     private val preparationLock = Any()
     internal var preparationStarted = false
     internal var prepared = false
+    @Volatile
     internal var released = false
     val isReleased: Boolean
         get() = released
@@ -76,6 +77,39 @@ open class SVGAVideoEntity {
     val estimatedMemoryBytes: Long
         get() = imageMap.values.sumOf { if (it.isRecycled) 0L else it.allocationByteCount.toLong() } +
                 (movieItem?.images?.values?.sumOf { it.size.toLong() } ?: 0L)
+
+    /**
+     * Conservative cache/admission estimate. Keep estimatedMemoryBytes unchanged
+     * for historical benchmark comparability. Count retained sprite/frame
+     * records and distinct shapes (KEEP frames may share the same shape).
+     * Native/GPU allocations and per-drawable buffers remain outside this estimate.
+     */
+    @Volatile private var preparedCacheWeight: Long = 0L
+    val estimatedCacheWeightBytes: Long
+        get() = preparedCacheWeight.takeIf { it > 0L } ?: calculateCacheWeight()
+
+    private fun calculateCacheWeight(): Long {
+        var weight = estimatedMemoryBytes + 256L
+        val seen = java.util.Collections.newSetFromMap(
+            java.util.IdentityHashMap<dev.svganext.player.entities.SVGAVideoShapeEntity, Boolean>()
+        )
+        spriteList.forEach { sprite ->
+            weight += 96L + 8L * sprite.frames.size
+            sprite.frames.forEach { frame ->
+                weight += 64L + frame.frameData.size * 4L
+                if (frame.maskPath != null) weight += 128L
+                frame.shapes.forEach { shape ->
+                    if (seen.add(shape)) {
+                        weight += 256L + (shape.styles?.lineDash?.size ?: 0) * 4L
+                        shape.args?.values?.forEach { arg -> if (arg is String) weight += arg.length * 2L }
+                    }
+                }
+            }
+        }
+        weight += audioList.size * 128L
+        return weight
+    }
+
 
     /** Drops preparation closures. Preparation normally does this itself before completion. */
     fun releaseCallbackReferences() {
@@ -106,6 +140,7 @@ open class SVGAVideoEntity {
         this.usesSharedSoundPool = source.usesSharedSoundPool
         this.soundPoolGeneration = source.soundPoolGeneration
         this.imageMap = source.imageMap
+        this.preparedCacheWeight = source.preparedCacheWeight
         this.preparationStarted = source.preparationStarted
         this.prepared = source.prepared
         this.released = source.released
@@ -194,6 +229,7 @@ open class SVGAVideoEntity {
             if (released || prepared) return
             prepared = true
             movieItem = null
+            preparedCacheWeight = calculateCacheWeight()
             val result = mCallback
             mCallback = null
             soundPool?.setOnLoadCompleteListener(null)

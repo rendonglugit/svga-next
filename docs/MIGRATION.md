@@ -69,9 +69,10 @@ SVGA-Next 提供了三条迁移路径，业务可根据改动预算进行选择�
 适用于希望快速完成源码级升级、不改动业务代码与 XML 布局文件的存量项目。
 
 #### 1. 配置 Gradle 依赖替换
-在工程根目录 `build.gradle.kts` 中配置依赖替换规则（Dependency Substitution）：
+在实际消费依赖的模块（例如 `app/build.gradle.kts`）中配置依赖替换规则（Dependency Substitution）：
 ```kotlin
-configurations.all {
+// app/build.gradle.kts (consuming module)
+configurations.configureEach {
     resolutionStrategy.dependencySubstitution {
         substitute(module("com.github.yyued:SVGAPlayer-Android"))
             .using(module("io.github.rendonglugit:svga-compat:0.1.3"))
