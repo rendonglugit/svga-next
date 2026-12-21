@@ -17,6 +17,8 @@
 
 ---
 
+> main 分支的资源治理修复与可选 SMALL/MEDIUM 采样档尚未发布到 Maven；当前已发布版本仍为 0.1.3。原始基准记录保持不变。
+
 播放内核基于 Apache-2.0 官方 `SVGAPlayer-Android`（`662d0dc`）深度重构；资源管理层独立实现共享引用租约（`ResourceLease`）、按字节计量的 LRU 缓存（`ByteSizedCache`）、并发请求合并（Request Coalescing）及 View 生命周期安全绑定（`ManagedSvgaImageView`）。
 
 这是独立命名空间版本（`0.1.3`），可与旧版 `com.opensource.svgaplayer` 并行接入，也可通过 `svga-compat` 实现**存量项目 0 行代码改动平替**。资源管理层不依赖任何外部应用的私有代码或组件。

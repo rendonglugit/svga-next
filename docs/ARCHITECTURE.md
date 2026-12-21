@@ -14,7 +14,7 @@ flowchart LR
     Drawable --> Canvas[SVGACanvasDrawer]
 ```
 
-请求由资源来源 `SvgaSource` 定义。文件来源的缓存身份还包含 canonical path、文件长度和修改时间。相同请求 key 共享一次正在进行的解码与内存缓存，完成后各个订阅者拿到独立 lease；多个 View 可安全共享同一只读实体。
+请求由资源来源 `SvgaSource` 定义。文件来源的缓存身份还包含 canonical path、文件长度和修改时间。相同来源与采样档位的请求 key 共享一次正在进行的解码与内存缓存；默认 ORIGINAL 保留原分辨率，SMALL(128) 与 MEDIUM(256) 是显式可选的固定采样目标，不支持任意尺寸拆分缓存，完成后各个订阅者拿到独立 lease；多个 View 可安全共享同一只读实体。
 
 View 的 bind/清理和回调交付运行在主线程。decode 可以在播放器工作线程进行；音频准备完成后才将实体交付给缓存和客户端。错误不会作为可复用实体进入缓存。
 

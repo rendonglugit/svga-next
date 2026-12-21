@@ -66,3 +66,5 @@ adb shell am start -S -W -n dev.svganext.sample/.ListPerformanceActivity
 ```
 
 benchmark 是非 debuggable、shell profileable 的内部测试变体，仅用 debug 签名以便设备安装，不是正式发布。列表页「30 秒混合素材滚动压力测试」固定本地素材和滚动节奏；同一测试分别选择 Next 和官方，日志 `SVGA_PROFILER` 输出开始/结束和 500ms Java/Native 堆、Next 缓存与存活实体估算。真实帧时用 Perfetto 采集，不用 HUD 当 GPU 显存或 jank。为了避免安装签名冲突，应在测试设备或模拟器进行，不卸载用户生产应用。
+
+`SvgaRequest(source, SvgaDecodeTier.SMALL)` 可对小控件显式选择 128px 采样目标，MEDIUM 为 256px；默认 ORIGINAL 保持全分辨率与原缓存 key。新三档均需做实机画质、动态文字与内存对照，历史 0.1.3 数据不代表这些新档位。

@@ -114,6 +114,21 @@ class SvgaLoaderTest {
         assertEquals(10, disposed.size)
     }
 
+    @Test fun differentSamplingTiersDoNotShareAnEntityButSameTierDoes() {
+        loader.load(request) { leases.add(it.getOrThrow()) }
+        val small = request.copy(decodeTier = SvgaDecodeTier.SMALL)
+        repeat(2) { loader.load(small) { leases.add(it.getOrThrow()) } }
+        assertEquals(listOf(request, small), decoder.calls.map { it.request })
+        val full = emptyVideo(context)
+        val sampled = emptyVideo(context)
+        decoder.calls[0].succeed(full)
+        decoder.calls[1].succeed(sampled)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertSame(full, leases[0].value)
+        assertSame(sampled, leases[1].value)
+        assertSame(sampled, leases[2].value)
+    }
+
     @Test fun differentSourcesAreNotCoalesced() {
         loader.load(request) { leases.add(it.getOrThrow()) }
         loader.load(SvgaRequest(SvgaSource.Asset("other.svga"))) { leases.add(it.getOrThrow()) }

@@ -17,6 +17,8 @@
 
 ---
 
+> Main-branch hardening and optional SMALL/MEDIUM decode tiers are unreleased; the published Maven artifact remains 0.1.3. The historical benchmark results are unchanged.
+
 **SVGA-Next** is an independently maintained, modern Android SVGA playback and resource management library. Its rendering engine is refactored from the Apache-2.0 official `SVGAPlayer-Android` (`662d0dc`), while the resource management layer is built from scratch with explicit reference-counted ownership (`ResourceLease`), byte-sized LRU caching (`ByteSizedCache`), in-flight request coalescing, and lifecycle-aware view binding (`ManagedSvgaImageView`).
 
 It uses an independent `dev.svganext.*` namespace so it can run side-by-side with legacy `com.opensource.svgaplayer`, or act as a **zero-code-change drop-in replacement** via `svga-compat`.
