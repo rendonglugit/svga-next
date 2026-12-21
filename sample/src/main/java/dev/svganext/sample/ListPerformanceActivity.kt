@@ -38,6 +38,10 @@ class ListPerformanceActivity : Activity() {
     private lateinit var btnMode: Button
     private var svgaNextLoader: SvgaLoader? = null
     private val TOTAL_ITEM_COUNT = 30
+    private var stressRunning = false
+    private var stressTask: Runnable? = null
+    private var disposed = false
+    private lateinit var stressButton: Button
 
     enum class AlternateMode(val label: String, val shortDesc: String) {
         ALL_ALTERNATING("4款动效交替 (3本地+1网络)", "心跳 ➔ 城堡 ➔ 遮罩 ➔ 保时捷 (网络)"),
@@ -173,6 +177,12 @@ class ListPerformanceActivity : Activity() {
             }
         }, LinearLayout.LayoutParams(0, dp(38), 1f))
         header.addView(btnRow)
+        stressButton = Button(this).apply {
+            text = "30 秒混合素材滚动压力测试"
+            textSize = 11f
+            setOnClickListener { if (stressRunning) stopStress() else startStress() }
+        }
+        header.addView(stressButton, LinearLayout.LayoutParams(-1, dp(38)))
 
         hudText = TextView(this).apply {
             textSize = 12f
@@ -201,6 +211,7 @@ class ListPerformanceActivity : Activity() {
     }
 
     private fun toggleMode() {
+        stopStress()
         currentMode = when (currentMode) {
             AlternateMode.ALL_ALTERNATING -> AlternateMode.LOCAL_ALTERNATING
             AlternateMode.LOCAL_ALTERNATING -> AlternateMode.SINGLE_HEARTBEAT
@@ -217,6 +228,7 @@ class ListPerformanceActivity : Activity() {
     }
 
     private fun switchEngine(svgaNext: Boolean) {
+        stopStress()
         if (isSvgaNext == svgaNext) return
         isSvgaNext = svgaNext
         Log.i(LOG_TAG, ">>> LIST_SWITCH_ENGINE: ${if (isSvgaNext) "SVGA-Next" else "Official"} <<<")
@@ -244,7 +256,46 @@ class ListPerformanceActivity : Activity() {
     }
 
     private fun bindAdapter() {
+        recyclerView.adapter = null
+        recyclerView.recycledViewPool.clear()
         recyclerView.adapter = ListAdapter()
+    }
+
+    private fun startStress() {
+        // Local assets avoid Internet variability. Rebind from both ends on a
+        // fixed cadence for 30 seconds; use Perfetto for frame/presentation data.
+        currentMode = AlternateMode.LOCAL_ALTERNATING
+        updateModeButtonText()
+        bindAdapter()
+        stressRunning = true
+        stressButton.text = "停止压力测试"
+        val start = android.os.SystemClock.elapsedRealtime()
+        var down = true
+        Log.i(LOG_TAG, "STRESS_START engine=${if (isSvgaNext) "next" else "official"} durationMs=30000")
+        val task = object : Runnable {
+            override fun run() {
+                if (!stressRunning || disposed) return
+                if (android.os.SystemClock.elapsedRealtime() - start >= 30_000) {
+                    stopStress()
+                    return
+                }
+                recyclerView.smoothScrollToPosition(if (down) TOTAL_ITEM_COUNT - 1 else 0)
+                down = !down
+                handler.postDelayed(this, 700)
+            }
+        }
+        stressTask = task
+        handler.post(task)
+    }
+
+    private fun stopStress() {
+        stressTask?.let(handler::removeCallbacks)
+        stressTask = null
+        if (!stressRunning) return
+        stressRunning = false
+        recyclerView.stopScroll()
+        stressButton.text = "30 秒混合素材滚动压力测试"
+        Log.i(LOG_TAG, "STRESS_END")
     }
 
     private class ItemHolder(
@@ -254,7 +305,9 @@ class ListPerformanceActivity : Activity() {
         val descView: TextView,
         val managedPlayer: ManagedSvgaImageView?,
         val officialPlayer: OfficialView?,
-        var officialCancel: (() -> Unit)? = null
+        var officialCancel: (() -> Unit)? = null,
+        var officialVideo: OfficialVideo? = null,
+        var officialGeneration: Long = 0L
     ) : RecyclerView.ViewHolder(view)
 
     private inner class ListAdapter : RecyclerView.Adapter<ItemHolder>() {
@@ -313,20 +366,20 @@ class ListPerformanceActivity : Activity() {
             } else {
                 holder.descView.text = "官方 · ${item.desc}"
                 val player = holder.officialPlayer ?: return
-                holder.officialCancel?.invoke()
-                holder.officialCancel = null
-                player.stopAnimation(false)
-                player.setImageDrawable(null)
+                clearOfficial(holder)
                 val parser = OfficialParser(this@ListPerformanceActivity)
                 parser.setFrameSize(dp(72), dp(72))
-                val targetPosition = position
+                val generation = holder.officialGeneration
                 val completion = object : OfficialParser.ParseCompletion {
                     override fun onComplete(videoItem: OfficialVideo) {
                         runOnUiThread {
-                            if (holder.bindingAdapterPosition == targetPosition) {
+                            if (holder.officialVideo === videoItem) return@runOnUiThread
+                            if (!disposed && holder.officialGeneration == generation &&
+                                holder.bindingAdapterPosition == position) {
+                                holder.officialVideo = videoItem
                                 player.setVideoItem(videoItem)
                                 player.startAnimation()
-                            }
+                            } else videoItem.clear()
                         }
                     }
                     override fun onError() {}
@@ -343,11 +396,18 @@ class ListPerformanceActivity : Activity() {
 
         override fun onViewRecycled(holder: ItemHolder) {
             holder.managedPlayer?.clearRequest()
-            holder.officialCancel?.invoke()
-            holder.officialCancel = null
-            holder.officialPlayer?.stopAnimation(false)
-            holder.officialPlayer?.setImageDrawable(null)
+            clearOfficial(holder)
         }
+    }
+
+    private fun clearOfficial(holder: ItemHolder) {
+        holder.officialGeneration++
+        holder.officialCancel?.invoke()
+        holder.officialCancel = null
+        holder.officialPlayer?.stopAnimation(false)
+        holder.officialPlayer?.setImageDrawable(null)
+        holder.officialVideo?.clear()
+        holder.officialVideo = null
     }
 
     private fun startHudLoop() {
@@ -358,12 +418,14 @@ class ListPerformanceActivity : Activity() {
                 val nativeMiB = Debug.getNativeHeapAllocatedSize() / 1048576.0
                 val cacheInfo = if (isSvgaNext) {
                     val s = svgaNextLoader?.stats()
-                    "已缓存: ${s?.entryCount ?: 0} 个 | 缓存大小: ${(s?.cachedBytes ?: 0) / 1024} KB"
+                    val live = svgaNextLoader?.liveResourceStats()
+                    "缓存: ${s?.entryCount ?: 0} 个 / ${(s?.cachedBytes ?: 0) / 1024} KiB | 存活实体: ${live?.entityCount ?: 0} / ${(live?.estimatedBytes ?: 0) / 1024} KiB"
                 } else {
                     "无内存缓存，每个 View 独立持有 Bitmap"
                 }
                 val engineLabel = if (isSvgaNext) "SVGA-Next (共享租借)" else "官方 (无缓存)"
-                hudText.text = "📊 当前: $engineLabel  |  模式: ${currentMode.shortDesc}\n$cacheInfo\n💾 Java堆: ${String.format(Locale.US, "%.1f", heapMiB)} MB  |  Native显存: ${String.format(Locale.US, "%.1f", nativeMiB)} MB"
+                hudText.text = "📊 当前: $engineLabel  |  模式: ${currentMode.shortDesc}\n$cacheInfo\n💾 Java堆: ${String.format(Locale.US, "%.1f", heapMiB)} MB  |  Native堆: ${String.format(Locale.US, "%.1f", nativeMiB)} MB"
+                if (stressRunning) Log.i(LOG_TAG, "STRESS_SAMPLE javaMiB=$heapMiB nativeMiB=$nativeMiB $cacheInfo")
                 handler.postDelayed(this, 500)
             }
         }
@@ -371,6 +433,10 @@ class ListPerformanceActivity : Activity() {
     }
 
     override fun onDestroy() {
+        disposed = true
+        stopStress()
+        recyclerView.adapter = null
+        recyclerView.recycledViewPool.clear()
         handler.removeCallbacksAndMessages(null)
         svgaNextLoader?.close()
         super.onDestroy()

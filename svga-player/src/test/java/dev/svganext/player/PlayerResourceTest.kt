@@ -73,6 +73,45 @@ class PlayerResourceTest {
         SVGASoundManager.release()
     }
 
+    @Test fun cancelledQueuedFileDecodeIsRemovedBeforeOpeningFile() {
+        val entered = CountDownLatch(1)
+        val proceed = CountDownLatch(1)
+        executor.execute { entered.countDown(); proceed.await(5, TimeUnit.SECONDS) }
+        assertTrue(entered.await(5, TimeUnit.SECONDS))
+        try {
+            var callbacks = 0
+            val parser = SVGAParser(RuntimeEnvironment.getApplication())
+            val cancel = parser.decodeFromFileCancellable(temporaryFolder.root.resolve("not-opened.svga"),
+                object : SVGAParser.ParseCompletion {
+                    override fun onComplete(videoItem: SVGAVideoEntity) { callbacks++; videoItem.clear() }
+                    override fun onError() { callbacks++ }
+                })
+            assertEquals(1, executor.queue.size)
+            cancel()
+            assertEquals(0, executor.queue.size)
+            proceed.countDown()
+            executor.submit {}.get(5, TimeUnit.SECONDS)
+            shadowOf(Looper.getMainLooper()).idle()
+            assertEquals(0, callbacks)
+        } finally { proceed.countDown() }
+    }
+
+    @Test fun parserRejectsInflatedPayloadAboveLimitWithOneErrorCallback() {
+        val parser = SVGAParser(RuntimeEnvironment.getApplication())
+        var errors = 0
+        try {
+            SVGAParser.setDecodeLimits(SvgaDecodeLimits(maxInputBytes = 1024, maxInflatedBytes = 8))
+            parser.decodeFromInputStream(ByteArrayInputStream(compressed(movie(emptyMap()))),
+                UUID.randomUUID().toString(), object : SVGAParser.ParseCompletion {
+                    override fun onComplete(videoItem: SVGAVideoEntity) { videoItem.clear(); fail("Oversized payload accepted") }
+                    override fun onError() { errors++ }
+                }, closeInputStream = true)
+            executor.submit {}.get(5, TimeUnit.SECONDS)
+            shadowOf(Looper.getMainLooper()).idle()
+            assertEquals(1, errors)
+        } finally { SVGAParser.setDecodeLimits(SvgaDecodeLimits()) }
+    }
+
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun inlineAndFileImagesDecodeWithIndependentSampling() {

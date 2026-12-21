@@ -95,6 +95,25 @@ class SvgaLoaderTest {
         assertEquals(listOf(video), disposed)
     }
 
+    @Test fun burstCoalescesRepeatedSourcesAndReleasesCancelledSubscribers() {
+        val all = (0 until 100).map { i ->
+            loader.load(SvgaRequest(SvgaSource.Asset("gift-${i % 10}.svga"))) {
+                leases.add(it.getOrThrow())
+            }
+        }
+        assertEquals(10, decoder.calls.size)
+        // Cancel one of every two rounds, preserving a waiter for all ten keys.
+        all.forEachIndexed { i, handle -> if ((i / 10) % 2 == 0) handle.cancel() }
+        decoder.calls.forEach { it.succeed(emptyVideo(context)) }
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(50, leases.size)
+        loader.clearMemoryCache()
+        assertEquals(10, loader.liveResourceStats().entityCount)
+        leases.forEach { it.close() }
+        assertEquals(0, loader.liveResourceStats().entityCount)
+        assertEquals(10, disposed.size)
+    }
+
     @Test fun differentSourcesAreNotCoalesced() {
         loader.load(request) { leases.add(it.getOrThrow()) }
         loader.load(SvgaRequest(SvgaSource.Asset("other.svga"))) { leases.add(it.getOrThrow()) }
@@ -224,7 +243,7 @@ class SvgaLoaderTest {
         loader.close()
         val previous = emptyVideo(context)
         val attempts = mutableListOf<SVGAVideoEntity>()
-        loader = SvgaLoader(context, SvgaConfig(previous.estimatedCacheWeightBytes), decoder) { video ->
+        loader = SvgaLoader(context, SvgaConfig(previous.estimatedCacheWeightBytes * 2), decoder) { video ->
             attempts.add(video)
             if (video === previous) throw IllegalStateException("Simulated platform cleanup failure")
             video.clear()
@@ -239,8 +258,11 @@ class SvgaLoaderTest {
         decoder.calls[1].succeed(incoming)
         shadowOf(Looper.getMainLooper()).idle()
         assertSame(incoming, leases.last().value)
-        assertEquals(listOf(previous), attempts)
+        // Both fit while incoming is active; the 50% idle budget evicts
+        // the older entity once the incoming lease becomes idle.
+        assertTrue(attempts.isEmpty())
         leases.last().close()
+        assertEquals(listOf(previous), attempts)
         loader.load(nextRequest) { leases.add(it.getOrThrow()) }
         shadowOf(Looper.getMainLooper()).idle()
         assertSame(incoming, leases.last().value)

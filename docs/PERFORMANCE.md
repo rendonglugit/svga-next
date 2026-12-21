@@ -55,3 +55,14 @@ adb shell am start -S -W -n dev.svganext.sample/.PerformanceActivity \
 - 新 cache_owned_bytes 是预算权重（Next 含帧/Shape 近似权重），不要与旧版位图/编码字节直接相减。estimated_resource_bytes 保留旧口径。
 - 发布版对照须固定源码 SHA、素材 SHA、设备、实际尺寸、音频配置，随机/交叉引擎顺序，先测单次/重复/并发解码，再测实际帧时。应使用 release/profileable APK 和 Perfetto FrameTimeline；本页 onDraw/主线程回调仍不等于 GPU 或 JankStats。
 - 建议真实设备压力场景：30 秒 1/6/12 路相同及不同素材请求、快速滚动重绑/暂停恢复、退出后等待回收；记录队列拒绝/取消/命中、liveResourceStats、P50/P95/P99 首帧、FrameTimeline missed deadlines、Native/PSS 峰值与回收后稳定值，以及渲染和音频一致性。低中高端设备各做交叉多轮。未实际验证的数据不得填作通过。
+
+### 可复现的非 Debug 设备测量入口
+
+```sh
+./gradlew :sample:assembleBenchmark
+adb install -r sample/build/outputs/apk/benchmark/sample-benchmark.apk
+adb shell am start -S -W -n dev.svganext.sample/.PerformanceActivity   --ez benchmark_auto true --es benchmark_asset Castle.svga --ei benchmark_samples 20
+adb shell am start -S -W -n dev.svganext.sample/.ListPerformanceActivity
+```
+
+benchmark 是非 debuggable、shell profileable 的内部测试变体，仅用 debug 签名以便设备安装，不是正式发布。列表页「30 秒混合素材滚动压力测试」固定本地素材和滚动节奏；同一测试分别选择 Next 和官方，日志 `SVGA_PROFILER` 输出开始/结束和 500ms Java/Native 堆、Next 缓存与存活实体估算。真实帧时用 Perfetto 采集，不用 HUD 当 GPU 显存或 jank。为了避免安装签名冲突，应在测试设备或模拟器进行，不卸载用户生产应用。

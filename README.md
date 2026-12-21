@@ -24,9 +24,9 @@ It uses an independent `dev.svganext.*` namespace so it can run side-by-side wit
 ## Why SVGA-Next?
 
 - **Explicit Ownership (`ResourceLease`)**: Every successful load transfers an independent client lease. Cache eviction never invalidates actively playing views; cancellation releases undelivered leases cleanly.
-- **Byte-Sized LRU Cache & Active Protection**: Budgets memory by estimated decoded bitmap + encoded bytes (`ByteSizedCache`). In-use animations are never evicted while playing; idle entries expire cleanly.
+- **Byte-Sized LRU Cache & Active Protection**: Budgets cache ownership by estimated bitmap, encoded, frame and shape data (`ByteSizedCache`) with an entry count cap; this is not a hard process memory limit. In-use animations are never evicted while playing; idle entries expire cleanly.
 - **Request Coalescing & Pure Disk Prefetch**: Concurrent requests for the same source share a single decode/download. `prefetchToDisk` warms disk cache without allocating Bitmaps or `SoundPool` samples.
-- **Flattened Frame Data & Reduced Frame Allocations**: `SVGAVideoSpriteFrameEntity` packs affine matrix, alpha, and layout bounds into an unboxed `FloatArray(11)`, eliminating thousands of `Matrix` and `SVGARect` allocations per animation.
+- **Flattened Frame Data & Reduced Frame Allocations**: `SVGAVideoSpriteFrameEntity` packs affine matrix, alpha, and layout bounds into an unboxed `FloatArray(11)`, reducing per-frame `Matrix` and `SVGARect` objects during parsing; draw-time allocations still exist.
 - **Fine-Grained I/O & Atomic Cache Staging**: Per-key `KeyedFileLocks` replace the global file lock; `publishCacheFile` and temp-dir staging prevent half-written/corrupt disk caches (with automatic self-healing).
 - **Matte Allocation Fix**: Reuses `shareMatteCanvas` / `sharedMatteBitmap` instead of reallocating matte bitmaps every frame (`+1.70 MiB` PSS vs `+27.35 MiB` upstream in 3s matte playback).
 - **Independent Audio Stream Tracking**: Each `SVGADrawable` tracks its own audio `streamId`, and `SVGASoundManager` validates pool generation atomically so shared entities can stop audio independently.

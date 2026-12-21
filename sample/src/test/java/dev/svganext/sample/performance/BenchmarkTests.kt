@@ -53,10 +53,13 @@ class BenchmarkTests {
     }
 
     @Test fun renderFpsCountsActualDrawsInsteadOfMainThreadCallbacks() {
-        val render = RenderMeasurements(30, 3000.0, listOf(0.3, 0.9), List(179) { 16.666 })
+        val render = RenderMeasurements(30, 3000.0, listOf(0.3, 0.9), List(179) { 16.666 }, listOf(720 to 1600))
         assertEquals(10.0, render.drawFps, 0.0)
         assertEquals(10.0, render.toJson().getDouble("draw_fps"), 0.0)
         assertEquals(0.9, render.toJson().getDouble("on_draw_p95_ms"), 0.0)
+        val viewport = render.toJson().getJSONArray("actual_view_sizes_px").getJSONObject(0)
+        assertEquals(720, viewport.getInt("width"))
+        assertEquals(1600, viewport.getInt("height"))
     }
 
     @Test fun exportedMemoryPreservesNegativeAndMissingProcessSnapshots() {
