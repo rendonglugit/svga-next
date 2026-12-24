@@ -58,7 +58,46 @@ class ByteSizedCache<K : Any, V : Any>(
     fun putIfFitsAndAcquire(key: K, value: V): ResourceLease<V>? =
         insert(key, value, cacheOnly = true)
 
+    /**
+     * A committed cache insertion and its independent client lease. Closing this
+     * object releases detached cache owners (including a rejected cache owner);
+     * it does NOT close [lease]. Both must be closed by their respective owners.
+     */
+    class DeferredInsertion<V : Any> internal constructor(
+        val lease: ResourceLease<V>,
+        releaseRetired: () -> Unit,
+    ) : AutoCloseable {
+        private val retirement = java.util.concurrent.atomic.AtomicReference<(() -> Unit)?>(releaseRetired)
+        override fun close() { retirement.getAndSet(null)?.invoke() }
+    }
+
+    /**
+     * Commit the key and pin the new value atomically without running retired
+     * owners' cleanup. Intended for coordinators with an outer publication lock.
+     * Always close the returned retirement batch outside that lock, even if
+     * publication or callback delivery fails. Validation failure retains caller
+     * ownership, as in [putAndAcquire].
+     */
+    fun putAndAcquireDeferred(key: K, value: V): DeferredInsertion<V> =
+        checkNotNull(insertDeferred(key, value, cacheOnly = false))
+
     private fun insert(key: K, value: V, cacheOnly: Boolean): ResourceLease<V>? {
+        val insertion = insertDeferred(key, value, cacheOnly) ?: return null
+        try {
+            insertion.close()
+        } catch (failure: Throwable) {
+            // Even a broken disposer must not strand an unreturned client lease.
+            try {
+                insertion.lease.close()
+            } catch (cleanupFailure: Throwable) {
+                if (cleanupFailure !== failure) failure.addSuppressed(cleanupFailure)
+            }
+            throw failure
+        }
+        return insertion.lease
+    }
+
+    private fun insertDeferred(key: K, value: V, cacheOnly: Boolean): DeferredInsertion<V>? {
         val bytes = sizeOf(value)
         require(bytes >= 0) { "Resource size must be nonnegative" }
         val retired = ArrayList<ResourceLease<V>>()
@@ -99,18 +138,7 @@ class ByteSizedCache<K : Any, V : Any>(
             }
             acquired
         }
-        try {
-            closeAll(retired)
-        } catch (failure: Throwable) {
-            // Even a broken disposer must not strand an unreturned client lease.
-            try {
-                client.close()
-            } catch (cleanupFailure: Throwable) {
-                if (cleanupFailure !== failure) failure.addSuppressed(cleanupFailure)
-            }
-            throw failure
-        }
-        return client
+        return DeferredInsertion(client) { closeAll(retired) }
     }
 
     fun remove(key: K) {

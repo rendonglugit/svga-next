@@ -10,13 +10,20 @@ class SVGAPathEntity(originValue: String) {
 
     private val replacedValue: String = if (originValue.contains(",")) originValue.replace(",", " ") else originValue
 
-    private var cachedPath: Path? = null
+    @Volatile private var cachedPath: Path? = null
 
     fun buildPath(toPath: Path) {
         cachedPath?.let {
             toPath.set(it)
             return
         }
+        val path = synchronized(this) {
+            cachedPath ?: createPath().also { cachedPath = it }
+        }
+        toPath.set(path)
+    }
+
+    private fun createPath(): Path {
         val cachedPath = Path()
         val segments = StringTokenizer(this.replacedValue, "MLHVCSQRAZmlhvcsqraz", true)
         var currentMethod = ""
@@ -31,8 +38,7 @@ class SVGAPathEntity(originValue: String) {
                 operate(cachedPath, currentMethod, StringTokenizer(segment, " "))
             }
         }
-        this.cachedPath = cachedPath
-        toPath.set(cachedPath)
+        return cachedPath
     }
 
     private fun operate(finalPath: Path, method: String, args: StringTokenizer) {

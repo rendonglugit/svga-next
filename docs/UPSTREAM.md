@@ -35,7 +35,7 @@
 - `SVGAVideoSpriteFrameEntity` flattens the frame matrix, alpha and layout bounds into an unboxed `float[11]` array (`[a, c, tx, b, d, ty, alpha, x, y, width, height]`), eliminating thousands of `Matrix` and `SVGARect` heap allocations per animation while reducing playback allocations; rendering is not allocation-free.
 - Replaced the global `synchronized(fileLock)` with per-key `KeyedFileLocks` and implemented atomic cache staging via `publishCacheFile` (for `.svga` files) and temp-directory staging for `unzip()` to eliminate concurrency bottlenecks and corrupted disk caches.
 - Added pure disk prefetch (`prefetchToDisk`), in-flight download multiplexing, separated decode/network executors with idle core timeout, corrupt cache directory self-healing in `decodeFromCacheKey`, and configurable LRU disk cache trimming (`SVGACache.setMaxDiskCacheBytes`).
-- Removed size-bucketing from runtime `SvgaRequest` so shared views reuse a single full-resolution entity cleanly per source (keeping `SVGAParser.setFrameSize` on `svga-player`), and optimized `SVGACanvasDrawer` with lazy `matteSprites` allocation and reusable matrix values buffer for `dynamicIClickArea`.
+- Default runtime requests reuse the full-resolution entity per source; opt-in ORIGINAL/SMALL/MEDIUM tiers distinguish cache keys (keeping `SVGAParser.setFrameSize` on `svga-player`), and optimized `SVGACanvasDrawer` with lazy `matteSprites` allocation and reusable matrix values buffer for `dynamicIClickArea`.
 - Released retained `movieItem` bytes after `SVGAVideoEntity.prepare` finishes, added per-drawer text-version tracking (`SVGADynamicEntity.textVersion`), cached dynamic `BitmapShader` and matte `PorterDuffXfermode`, released transient matte/text caches on `SVGADrawable.clear()`, and guarded shared `SoundPool` sample IDs with atomic pool-generation capture/validation across `SVGASoundManager.release()`.
 - Fixed `SVGAImageView` frame progression by driving normalized `[0f, 1f]` progress across all `frameCount` frame slots (preventing `N/(N-1)` frame-rate compression and skipped final frames on loops) and aligning `stepToFrame` resume timestamps; kept `cachedUrlArtifact` read-only on caller threads, replaced incomplete/corrupt image cache directories atomically in `unzip()` / `decodeFromCacheKey()` (preserving healthy caches on OOM), and routed `SVGACache.clearCache()` through `trimCache(0L)` with in-lock `.mp3` grace-period revalidation.
 
@@ -49,3 +49,9 @@
 ### P1 renderer follow-up (main, unreleased)
 
 - Reuse drawer-owned visible slots, static bitmap/matte lookup metadata and exact dash cache, avoid duplicate shape paths, and prepare per-sprite clip/scale once. Full-canvas matte buffers and saveLayer bounds retained; no backend/quality change. See [P1/P2](P1-P2.md).
+
+### Stability follow-up (main, unreleased)
+
+- Guard callback-triggered clear/rebind and nested draw; defer scratch retirement and restore Canvas states. Construct per-shape and clip Paths locally and publish safely.
+- Cancel superseded XML source decode, track its private entity ownership, and route Android resource/URI/bitmap replacement through view cleanup.
+- Serialize SoundPool generation validation with native use of stream/sample IDs. No new hardware audio or performance claim. See [stability follow-up](STABILITY-2026-12-25.md).

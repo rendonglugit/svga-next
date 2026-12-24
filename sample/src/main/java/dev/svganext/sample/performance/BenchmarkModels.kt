@@ -103,24 +103,56 @@ data class BenchmarkConfig(
 }
 
 object BenchmarkGcHelper {
-    /** 深度 GC 归一化：多次清理 Finalizer 与执行 System.gc，并在主线程返回基准快照 */
+    // Manual GC requests share one short-lived worker; repeated clicks can
+    // cancel queued work rather than leaking one executor/thread per click.
+    private val manualExecutor = java.util.concurrent.ThreadPoolExecutor(
+        0, 1, 1L, java.util.concurrent.TimeUnit.SECONDS,
+        java.util.concurrent.LinkedBlockingQueue<Runnable>()
+    ) { task -> Thread(task, "SVGA-Benchmark-GC").apply { isDaemon = true } }
+
     fun forceGcAndStabilize(
-        executor: java.util.concurrent.Executor = Executors.newSingleThreadExecutor(),
-        onComplete: (MemorySnapshot) -> Unit
-    ) {
-        executor.execute {
-            for (i in 0 until 3) {
+        executor: java.util.concurrent.Executor = manualExecutor,
+        onComplete: (MemorySnapshot) -> Unit,
+    ): dev.svganext.runtime.CancelHandle {
+        val cancelled = java.util.concurrent.atomic.AtomicBoolean(false)
+        val task = java.util.concurrent.FutureTask<Unit> {
+            repeat(3) {
+                if (cancelled.get() || Thread.currentThread().isInterrupted) return@FutureTask
                 Runtime.getRuntime().runFinalization()
                 System.gc()
                 if (Looper.myLooper() != Looper.getMainLooper()) {
-                    try { Thread.sleep(20) } catch (_: InterruptedException) {}
+                    try { Thread.sleep(20) }
+                    catch (_: InterruptedException) { Thread.currentThread().interrupt(); return@FutureTask }
                 }
             }
+            if (cancelled.get()) return@FutureTask
             val snapshot = MemorySnapshot.capture()
             Handler(Looper.getMainLooper()).post {
-                onComplete(snapshot)
+                if (!cancelled.get()) onComplete(snapshot)
             }
         }
+        executor.execute(task)
+        return dev.svganext.runtime.CancelHandle {
+            cancelled.set(true)
+            task.cancel(true)
+            (executor as? java.util.concurrent.ThreadPoolExecutor)?.remove(task)
+        }
+    }
+}
+
+/** Latest manual GC request belongs only to the current Activity lifecycle. */
+internal class BenchmarkGcScope {
+    private var pending: dev.svganext.runtime.CancelHandle? = null
+    fun run(onComplete: (MemorySnapshot) -> Unit) {
+        cancel()
+        pending = BenchmarkGcHelper.forceGcAndStabilize { snapshot ->
+            pending = null
+            onComplete(snapshot)
+        }
+    }
+    fun cancel() {
+        pending?.cancel()
+        pending = null
     }
 }
 

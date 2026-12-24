@@ -211,17 +211,19 @@ class SVGAParser(context: Context?) {
 
         val subscriber = Subscriber(callback, alias)
         val cache = SVGAActivitiesCache.instance
-        var hit: SVGAVideoEntity? = null
+        var lookup: SVGAActivitiesCache.DeliveryLookup? = null
         var first = false
         val flight = synchronized(flights) {
-            hit = cache.beginDelivery(key)
-            if (hit != null) null
+            lookup = cache.beginDelivery(key)
+            if (lookup?.entity != null) null
             else {
                 val selected = flights[key] ?: Flight().also { flights[key] = it; first = true }
                 selected.subscribers.add(subscriber)
                 selected
             }
         }
+        val hit = lookup?.entity
+        lookup?.close()
         hit?.let { entity ->
             onSkipped()
             // The pin has one terminal owner: cancellation or the posted callback.

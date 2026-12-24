@@ -38,6 +38,10 @@ interface BenchmarkPlayback : AutoCloseable {
     fun start()
 }
 
+data class RepeatLoadCounters(val requests: Long, val cacheHits: Long) {
+    fun since(before: RepeatLoadCounters) = RepeatLoadCounters(requests - before.requests, cacheHits - before.cacheHits)
+}
+
 interface BenchmarkEngine : AutoCloseable {
     val id: String
     val label: String
@@ -46,6 +50,7 @@ interface BenchmarkEngine : AutoCloseable {
     fun clearCache()
     fun clearDiskCache() {}
     fun cachedBytes(): Long
+    fun repeatCounters(): RepeatLoadCounters? = null
 }
 
 typealias ReadableBenchmarkEngine = SvgaNextBenchmarkEngine
@@ -70,8 +75,8 @@ class SvgaNextBenchmarkEngine(private val context: Context) : BenchmarkEngine {
         }
         return when (val source = config.source) {
             is BenchmarkSource.Asset -> {
-                parser.decodeFromAssets(source.path, completion)
-                CancelHandle {}
+                val cancel = parser.decodeFromAssetsCancellable(source.path, completion)
+                CancelHandle { cancel() }
             }
             is BenchmarkSource.Network -> {
                 val cancel = parser.decodeFromURL(URL(source.url), completion)
@@ -95,6 +100,7 @@ class SvgaNextBenchmarkEngine(private val context: Context) : BenchmarkEngine {
     override fun clearCache() = loader.clearMemoryCache()
     override fun clearDiskCache() = dev.svganext.player.SVGACache.clearCache()
     override fun cachedBytes() = loader.stats().cachedBytes
+    override fun repeatCounters() = loader.diagnostics().let { RepeatLoadCounters(it.requests, it.cacheHits) }
     override fun close() { loader.close(); dev.svganext.player.SVGASoundManager.release() }
 
     private class SvgaNextAnimation(private val video: SVGAVideoEntity, private val release: () -> Unit) : LoadedBenchmarkAnimation {
@@ -125,6 +131,8 @@ class OfficialBenchmarkEngine(private val context: Context, private val cacheRep
     private val cache = ByteSizedCache<String, LoadedBenchmarkAnimation>(32L * 1024 * 1024,
         { it.estimatedBytes.coerceAtLeast(1L) }) { it.close() }
     private var closed = false
+    private var repeatRequests = 0L
+    private var repeatHits = 0L
     init {
         dev.svganext.upstream.SVGASoundManager.init()
         dev.svganext.upstream.SVGASoundManager.setVolume(0f)
@@ -160,17 +168,24 @@ class OfficialBenchmarkEngine(private val context: Context, private val cacheRep
         }
     }
 
-    override fun repeatedLoad(config: BenchmarkConfig, callback: (Result<LoadedBenchmarkAnimation>) -> Unit): CancelHandle =
-        if (!cacheRepeats) kernelLoad(config, callback) else loadCached(config, callback)
+    /** All repeat arms use ORIGINAL decode; kernel comparisons retain scenario sampling. */
+    override fun repeatedLoad(config: BenchmarkConfig, callback: (Result<LoadedBenchmarkAnimation>) -> Unit): CancelHandle {
+        repeatRequests++
+        return if (!cacheRepeats) load(config, sampleSize = false, callback)
+        else loadCached(config, callback, onHit = { repeatHits++ })
+    }
+
+    override fun repeatCounters() = RepeatLoadCounters(repeatRequests, repeatHits)
 
     /** RecyclerView baseline: both engines decode ORIGINAL resolution. */
     fun loadForScroll(config: BenchmarkConfig, callback: (Result<LoadedBenchmarkAnimation>) -> Unit): CancelHandle =
         if (cacheRepeats) loadCached(config, callback) else load(config, sampleSize = false, callback)
 
-    private fun loadCached(config: BenchmarkConfig, callback: (Result<LoadedBenchmarkAnimation>) -> Unit): CancelHandle {
+    private fun loadCached(config: BenchmarkConfig, callback: (Result<LoadedBenchmarkAnimation>) -> Unit, onHit: () -> Unit = {}): CancelHandle {
         val cancelled = AtomicBoolean(false)
         val cacheKey = config.source.key
         cache.acquire(cacheKey)?.let { lease ->
+            onHit()
             Handler(Looper.getMainLooper()).post {
                 if (cancelled.get() || closed) lease.close()
                 else callback(Result.success(CachedOfficialAnimation(lease)))

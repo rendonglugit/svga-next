@@ -14,10 +14,12 @@
 | 状态 | 版本与边界 |
 |---|---|
 | Maven Central | `0.1.4`，已发布 P0 + 已有能力；[发布 Workflow](https://github.com/rendonglugit/svga-next/actions/runs/51612214048) |
-| 本工程 main / Demo | `0.1.5-SNAPSHOT`，P1/P2 及中英文 Demo 源码，未作为新 Maven 版本发布 |
+| 本工程 main / Demo | `0.1.5-SNAPSHOT`，P1/P2、稳定性修复及中英文 Demo 源码；须通过发布门禁，尚未作为新 Maven 版本发布 |
 | 已验收源码基线 | `e388ad5`，182 项测试全绿、169 个源码文件审计；[Android CI / APK](https://github.com/rendonglugit/svga-next/actions/runs/51618981875) |
 | 真实设备数据 | 历史 `0.1.3`；未产生 P1/P2 的全新真机对比数据 |
 <!-- SYNC:STATUS:END -->
+
+**发布策略：** 已知问题修复不等于百分百无缺陷。源码保持 SNAPSHOT，直至[稳定性发布门禁](docs/RELEASE-STABILITY.md)通过；模拟器和 JVM 测试不能替代真实设备 GPU/音频验收。
 
 ---
 
@@ -51,10 +53,13 @@
 | 解码安全及采样档 | Maven 0.1.4 | P0 路径边界、ZIP 和解码准入限额、播放 FILE 验证后发布，以及 ORIGINAL / SMALL / MEDIUM 可选采样档。 |
 | Canvas 绘制与独立音频 | Maven 0.1.4 | FloatArray(11) 帧数据、全尺寸遮罩缓冲复用、Drawable 独立音频、正向跨帧触发和静态/离屏音频抑制；不是新 GPU 渲染器。 |
 | 动态内容与存量迁移 | Maven 0.1.4 | 最新请求优先的图片替换、逆变换矩形热区及保留旧 import/XML 的 svga-compat；仍需验证真实素材和 API 行为。 |
-| P1 绘制热点复用 | main 源码 | 复用可见 sprite 和 matte 索引、避免重复 Path、每 sprite 复用裁切/缩放和有界精确虚线缓存；保持全尺寸遮罩。 |
-| P2 前台优先的内存预取 | main 源码 | SvgaLoader.prefetch 每 loader 最多排队 16 个不同预取键，前台同键提升/合并，不强制中断已运行解码。 |
+| P1 绘制热点复用 | main 源码 | 复用 sprite/matte 索引；防护自定义绘制 clear/重绑与嵌套绘制；按 shape/clip 完整发布 Path。保持全尺寸遮罩。 |
+| P2 前台优先的内存预取 | main 源码 | 每 loader 最多排队 16 个不同预取键、前台同键提升/合并、不强制中断运行中解码；耗时资源清理移出 loader 锁。 |
 | P2 视口与本地诊断 | main 源码 | 宿主设置 viewportVisible、diagnostics 计数及 onFirstFrameDrawn CPU 完成回调；不自动轮询视口、不等于 GPU 呈现、无遥测上传。 |
 <!-- SYNC:FEATURES:END -->
+
+**音频生命周期：** 有声素材准备前初始化共享音频池。全局 `SVGASoundManager.release()` 是终结当前音频池，不是暂停；先停止并清理 View、释放缓存所有权，再初始化新池并重新准备有声素材。
+
 
 ## Pixel 8（API 37）实测数据（v0.1.3）
 
@@ -88,10 +93,10 @@
 | Demo（main） | 验证内容 |
 |---|---|
 | 工作台 ([`MainActivity`](https://github.com/rendonglugit/svga-next/blob/main/sample/src/main/java/dev/svganext/sample/MainActivity.kt)) | 源码版本展示、持久语言切换、按功能导航。 |
-| Next 运行时实验室 ([`RuntimeLabActivity`](https://github.com/rendonglugit/svga-next/blob/main/sample/src/main/java/dev/svganext/sample/RuntimeLabActivity.kt)) | 真实 2/6 路同键冷/热请求、预取后前台查询、采样估算、视口释放/重绑及首个 CPU draw；不是屏幕呈现基准。 |
+| Next 运行时实验室 ([`RuntimeLabActivity`](https://github.com/rendonglugit/svga-next/blob/main/sample/src/main/java/dev/svganext/sample/RuntimeLabActivity.kt)) | 真实 2/6 路同键冷/热请求，预取命中和排队前台提升、采样估算、视口重绑与首个 CPU draw；不是 GPU 呈现。 |
 | 动态替换 ([`DynamicDemoActivity`](https://github.com/rendonglugit/svga-next/blob/main/sample/src/main/java/dev/svganext/sample/DynamicDemoActivity.kt)) | 头像、昵称、徽章、图层显隐、矩形热区及双 View 动态实例隔离。 |
 | 存量兼容 ([`CompatDemoActivity`](https://github.com/rendonglugit/svga-next/blob/main/sample/src/main/java/dev/svganext/sample/CompatDemoActivity.kt)) | 本地 compat 模块的旧 API 与 Safe-Clear 场景。 |
-| 三引擎基准 ([`PerformanceActivity`](https://github.com/rendonglugit/svga-next/blob/main/sample/src/main/java/dev/svganext/sample/PerformanceActivity.kt)) | Next / 官方 / 官方+实体缓存、JSON、CPU P95/P99。当前无缓存重加载组用场景采样，缓存组为原图；不能声称等画质重加载加速。 |
+| 三引擎基准 ([`PerformanceActivity`](https://github.com/rendonglugit/svga-next/blob/main/sample/src/main/java/dev/svganext/sample/PerformanceActivity.kt)) | Next / 官方 / 官方+缓存。重加载三组统一 ORIGINAL，场景采样 kernel 单独比较；JSON 输出采样、资源估算和真实缓存命中；CPU P95/P99 非 GPU 性能。 |
 | 30 秒列表压测 ([`ListPerformanceActivity`](https://github.com/rendonglugit/svga-next/blob/main/sample/src/main/java/dev/svganext/sample/ListPerformanceActivity.kt)) | 三引擎本地混合素材、原图和等视口；观测计数，单独采集 FrameTimeline。 |
 | 单 View Profiler ([`NormalPerformanceActivity`](https://github.com/rendonglugit/svga-next/blob/main/sample/src/main/java/dev/svganext/sample/NormalPerformanceActivity.kt)) | 手动普通尺寸播放与 onDraw 观测，配合 Android Studio 或 Perfetto。 |
 | 全屏 Profiler ([`FullscreenPerformanceActivity`](https://github.com/rendonglugit/svga-next/blob/main/sample/src/main/java/dev/svganext/sample/FullscreenPerformanceActivity.kt)) | 实际内容区全屏播放，默认本地素材。 |

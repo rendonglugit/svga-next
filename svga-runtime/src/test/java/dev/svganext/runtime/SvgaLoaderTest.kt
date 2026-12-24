@@ -287,6 +287,150 @@ class SvgaLoaderTest {
         assertEquals(listOf(previous, incoming), attempts)
     }
 
+    @Test fun blockingEvictionDoesNotHoldLoaderMonitorOrHideCommittedFlight() {
+        loader.close()
+        val previous = emptyVideo(context)
+        val active = emptyVideo(context)
+        val incoming = emptyVideo(context)
+        val enteredDisposal = CountDownLatch(1)
+        val releaseDisposal = CountDownLatch(1)
+        val disposals = java.util.concurrent.ConcurrentLinkedQueue<SVGAVideoEntity>()
+        loader = SvgaLoader(context, SvgaConfig(previous.estimatedCacheWeightBytes * 2), decoder) { video ->
+            disposals.add(video)
+            if (video === previous) {
+                enteredDisposal.countDown()
+                check(releaseDisposal.await(10, TimeUnit.SECONDS))
+            }
+            video.clear()
+        }
+        val main = shadowOf(Looper.getMainLooper())
+        loader.load(request) { leases.add(it.getOrThrow()) }
+        decoder.calls[0].succeed(previous)
+        main.idle()
+        leases.single().close()
+        loader.load(request.copy(source = SvgaSource.Asset("active.svga"))) {
+            leases.add(it.getOrThrow())
+        }
+        decoder.calls[1].succeed(active)
+        main.idle()
+        val next = request.copy(source = SvgaSource.Asset("incoming.svga"))
+        val original = loader.load(next) { fail("The cancelled delivery must be suppressed") }
+        val workers = Executors.newFixedThreadPool(2)
+        try {
+            val completing = workers.submit { decoder.calls[2].succeed(incoming) }
+            assertTrue(enteredDisposal.await(5, TimeUnit.SECONDS))
+            // The completion thread is now stuck inside a simulated native
+            // disposer. Cache-hit lookup, diagnostics and cancellation must
+            // all finish without waiting for that disposer.
+            val probe = workers.submit {
+                assertEquals(0, loader.diagnostics().activeFlights)
+                loader.load(next) { leases.add(it.getOrThrow()) }
+                original.cancel()
+            }
+            probe.get(2, TimeUnit.SECONDS)
+            assertFalse(previous.isReleased)
+            main.idle()
+            assertEquals(3, decoder.calls.size)
+            assertSame(incoming, leases.last().value)
+            assertEquals(1L, loader.diagnostics().cacheHits)
+            assertEquals(1L, loader.diagnostics().cancelledRequests)
+            assertEquals(listOf(previous), disposals.toList())
+            releaseDisposal.countDown()
+            completing.get(5, TimeUnit.SECONDS)
+            assertTrue(previous.isReleased)
+            assertFalse(incoming.isReleased)
+        } finally {
+            releaseDisposal.countDown()
+            workers.shutdownNow()
+        }
+    }
+
+    @Test fun closeCompletesAllCancellationAndCacheCleanupWhenDecoderCancelThrows() {
+        loader.close()
+        val cached = emptyVideo(context)
+        val first = SvgaRequest(SvgaSource.Asset("first-throw.svga"))
+        val second = SvgaRequest(SvgaSource.Asset("second-throw.svga"))
+        val pendingCompletions = mutableMapOf<SvgaRequest, (Result<SVGAVideoEntity>) -> Unit>()
+        val cancellationAttempts = mutableSetOf<SvgaRequest>()
+        val failure = IllegalStateException("decoder cancellation failed")
+        val custom = VideoDecoder { selected, complete ->
+            if (selected == request) complete(Result.success(cached))
+            else pendingCompletions[selected] = complete
+            CancelHandle {
+                cancellationAttempts += selected
+                if (selected == first) throw failure
+            }
+        }
+        loader = SvgaLoader(context, SvgaConfig(4096), custom) {
+            disposed.add(it)
+            it.clear()
+        }
+        loader.load(request) { it.getOrThrow().close() }
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(1, loader.stats().entryCount)
+        loader.load(first) { fail("closed waiter was delivered") }
+        loader.load(second) { fail("closed waiter was delivered") }
+
+        try {
+            loader.close()
+            fail("Cancellation fault was swallowed")
+        } catch (caught: IllegalStateException) {
+            assertSame(failure, caught)
+        }
+        assertEquals(setOf(first, second), cancellationAttempts)
+        assertEquals(0, loader.stats().entryCount)
+        assertEquals(0, loader.diagnostics().pendingCallbacks)
+        assertEquals(0, loader.diagnostics().activeFlights)
+        assertEquals(listOf(cached), disposed)
+        // Transport cancellation is best effort; even late successful values
+        // after a throwing cancellation still belong to the closed loader.
+        val late = emptyVideo(context)
+        pendingCompletions.getValue(first)(Result.success(late))
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(listOf(cached, late), disposed)
+        loader.close() // idempotent after exception
+    }
+
+    @Test fun failedCallbackPostingDoesNotStrandOtherWaiterLeases() {
+        loader.close()
+        val failedPosts = AtomicInteger()
+        val failure = AssertionError("posting failed after enqueue")
+        loader = SvgaLoader(context, SvgaConfig(0), decoder, postDelivery = { handler, runnable ->
+            val posted = handler.post(runnable)
+            if (failedPosts.getAndIncrement() == 0) throw failure
+            posted
+        }, dispose = { video ->
+            disposed.add(video)
+            video.clear()
+        })
+        loader.load(request) { fail("failed handoff must not reach observer") }
+        loader.load(request) { leases.add(it.getOrThrow()) }
+        val video = emptyVideo(context)
+        try {
+            decoder.calls.single().succeed(video)
+            fail("fatal posting fault was swallowed")
+        } catch (caught: AssertionError) {
+            assertSame(failure, caught)
+        }
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(1, leases.size)
+        assertSame(video, leases.single().value)
+        assertEquals(0, loader.diagnostics().pendingCallbacks)
+        assertEquals(1L, loader.diagnostics().cancelledRequests)
+        assertFalse(video.isReleased)
+        leases.single().close()
+        assertEquals(listOf(video), disposed)
+        assertTrue(video.isReleased)
+    }
+
+    @Test fun cacheMaintenanceAfterCloseIsHarmless() {
+        loader.close()
+        loader.clearMemoryCache()
+        loader.trimMemory(ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW)
+        loader.onLowMemory()
+        assertEquals(0, loader.stats().entryCount)
+    }
+
     @Test fun closeAlsoSuppressesAQueuedSourceIdentityFailure() {
         val broken = object : File("broken.svga") {
             override fun getCanonicalPath(): String = throw IOException("Identity unavailable")

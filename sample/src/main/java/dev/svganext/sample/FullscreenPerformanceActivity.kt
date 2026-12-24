@@ -19,7 +19,7 @@ import android.widget.*
 import dev.svganext.player.SVGAImageView
 import dev.svganext.player.SVGAParser
 import dev.svganext.player.SVGAVideoEntity
-import dev.svganext.sample.performance.BenchmarkGcHelper
+import dev.svganext.sample.performance.BenchmarkGcScope
 import dev.svganext.upstream.SVGAImageView as OfficialView
 import dev.svganext.upstream.SVGAParser as OfficialParser
 import dev.svganext.upstream.SVGAVideoEntity as OfficialVideo
@@ -27,6 +27,7 @@ import java.net.URL
 
 /** 专供 Android Studio Profiler 监测全屏 Canvas 绘制吞吐与掉帧 (HWUI Rendering) */
 class FullscreenPerformanceActivity : Activity() {
+    private val gcScope = BenchmarkGcScope()
     private val LOG_TAG = "SVGA_PROFILER"
     private var isSvgaNext = true
     private val handler = Handler(Looper.getMainLooper())
@@ -94,7 +95,7 @@ class FullscreenPerformanceActivity : Activity() {
             textSize = 11f
             setOnClickListener {
                 Log.i(LOG_TAG, ">>> FULLSCREEN FORCED GC <<<")
-                BenchmarkGcHelper.forceGcAndStabilize {
+                gcScope.run {
                     Toast.makeText(this@FullscreenPerformanceActivity, SampleI18n.t("GC 完成，基准堆：${it.javaHeapBytes / 1048576} MiB", "GC complete · Java heap: ${it.javaHeapBytes / 1048576} MiB"), Toast.LENGTH_SHORT).show()
                 }
             }
@@ -292,6 +293,7 @@ class FullscreenPerformanceActivity : Activity() {
     }
 
     override fun onDestroy() {
+        gcScope.cancel()
         handler.removeCallbacksAndMessages(null)
         svgaNextPlayer?.let { player ->
             player.stopAnimation(false)
@@ -306,6 +308,11 @@ class FullscreenPerformanceActivity : Activity() {
         svgaNextPlayer = null
         officialPlayer = null
         super.onDestroy()
+    }
+
+    override fun onStop() {
+        gcScope.cancel()
+        super.onStop()
     }
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()

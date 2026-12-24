@@ -116,7 +116,7 @@ const val FRAME_DATA_SIZE = 11
 
 - **低改造成本替换**：在 Gradle 替换依赖为 `io.github.rendonglugit:svga-compat:0.1.4`。
 - **内置 `SVGAActivitiesCache` 与 Safe-Clear**：使用与 runtime 相同的 `ByteSizedCache`，回调交付前持有资源；缓存外的大资源不占单独的无预算槽位，并通过引用计数协调缓存淘汰与 View 清理，避免在播 View 因外部调用 `clear()` 出现黑屏/丢图；同时内置 `SvgaInitProvider` 自动初始化并补充了 `SVGASimpleCallback`、`startAnimationFromAppointFrame`、`clearAudioList` 等历史衍生接口。
-- **兼容边界**：定位为源码级平替（不保证闭源二进制 AAR 的 ABI 兼容）；极早期的 `SVGAParser.parse(...)` 废弃重载未保留；`SVGAActivitiesCache` 与 `svga-runtime` 一致，统一按资源来源共享实体，不按 `setFrameSize` 拆多份内存副本。
+- **兼容边界**：定位为源码级平替（不保证闭源二进制 AAR 的 ABI 兼容）；极早期的 `SVGAParser.parse(...)` 废弃重载未保留；`SVGAActivitiesCache` 与 `svga-runtime` 一致，两者均按资源来源与实际采样策略共享实体；compat 的 `setFrameSize` 不同尺寸使用独立缓存键，runtime 区分 ORIGINAL/SMALL/MEDIUM，以免错用低清素材。
 
 ---
 

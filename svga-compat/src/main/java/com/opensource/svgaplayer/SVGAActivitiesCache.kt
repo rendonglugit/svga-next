@@ -89,12 +89,18 @@ class SVGAActivitiesCache private constructor() {
         finally { lease.close() }
     }
 
-    internal fun beginDelivery(key: CompatCacheKey): SVGAVideoEntity? {
+    // The parser acquires the raw delivery pin while checking its flight map.
+    // Retire the temporary cache pin OUTSIDE that outer lock: a concurrent
+    // removal could have made it the final cache lease.
+    internal class DeliveryLookup(val entity: SVGAVideoEntity?, private val cachePin: AutoCloseable) : AutoCloseable {
+        override fun close() = cachePin.close()
+    }
+
+    internal fun beginDelivery(key: CompatCacheKey): DeliveryLookup? {
         val lease = cache.acquire(key) ?: return null
-        return try {
-            val entity = lease.value.entity
-            if (entity.isReleased) null else try { entity.also { it.beginDelivery() } } catch (_: IllegalStateException) { null }
-        } finally { lease.close() }
+        val entity = lease.value.entity
+        val pinned = if (entity.isReleased) null else try { entity.also { it.beginDelivery() } } catch (_: IllegalStateException) { null }
+        return DeliveryLookup(pinned, lease)
     }
 
     /** Remove every cached sampling variant of the legacy source key. */

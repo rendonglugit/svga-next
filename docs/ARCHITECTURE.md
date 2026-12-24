@@ -68,3 +68,7 @@ View detach、临时 detach 或不可见时立即取消未交付请求；已显�
 ### 最新锁粒度复核
 
 ResourceLease 与 ByteSizedCache 的自身锁外执行 dispose，不代表外层调用者没有持锁。当前 SvgaLoader.complete 仍在 loader monitor 内调用 cache.putAndAcquire；淘汰清理可能阻塞同 loader 的请求/取消/诊断。需分离提交状态与清理阶段，保持缓存发布和租约转移原子性；见 [最新 review](REVIEW-2026-12-25.md)。
+
+### Shared SoundPool lifecycle
+
+A global `SVGASoundManager.release()` intentionally ends that pool generation. Already prepared entities cannot transfer their numeric sample/stream IDs into a newly initialized pool. Stop and clear bound views, close the owning loader (or clear legacy cache and release its owners) before global release; after initialization of a new pool, prepare audio-bearing entities again. Do not release/reinitialize the global pool from an individual list cell or screen while other views still play.

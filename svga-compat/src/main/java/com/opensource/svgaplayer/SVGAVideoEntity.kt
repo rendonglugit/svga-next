@@ -16,8 +16,9 @@ import java.util.WeakHashMap
  * - If an entity is currently bound to any active SVGAImageView or cached in
  *   [SVGAActivitiesCache], calls to [clear] are safely intercepted to prevent black
  *   screens or blank frames on concurrent views.
- * - When all views detach and the entity is not retained in cache, resources are
- *   cleared immediately to promptly return memory to the OS (cliff-drop recovery).
+ * - When the last registered view/cache/client ownership is released, native
+ *   resources are cleared; reclamation of Java/native process memory depends on
+ *   the platform. A detached View may retain its drawable if configured to do so.
  */
 open class SVGAVideoEntity : dev.svganext.player.SVGAVideoEntity {
 

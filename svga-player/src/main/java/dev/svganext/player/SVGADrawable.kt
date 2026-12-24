@@ -7,6 +7,14 @@ import android.graphics.drawable.Drawable
 import android.widget.ImageView
 import dev.svganext.player.drawer.SVGACanvasDrawer
 
+/**
+ * Drawables have independent mutable rendering scratch. Use one Drawable,
+ * Canvas and DynamicEntity on one rendering thread at a time. Separate
+ * Drawables may render a shared prepared entity on independent threads while
+ * the entity is retained and its data is not modified. Reentrant drawing of
+ * the same Drawable from a custom draw callback is ignored; callbacks may
+ * clear/rebind the current Drawable, which aborts the remainder of its frame.
+ */
 open class SVGADrawable internal constructor(
     val videoItem: SVGAVideoEntity,
     val dynamicItem: SVGADynamicEntity,

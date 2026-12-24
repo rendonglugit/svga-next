@@ -453,12 +453,9 @@ open class SVGAVideoEntity {
     open fun clearAudioList() {
         synchronized(preparationLock) {
             if (usesSharedSoundPool) {
-                val activePool = soundPoolGeneration == SVGASoundManager.currentGeneration()
                 audioList.forEach { audio ->
-                    if (activePool) {
-                        audio.soundID?.let { id ->
-                            try { SVGASoundManager.unload(id) } catch (_: Throwable) {}
-                        }
+                    audio.soundID?.let { id ->
+                        try { SVGASoundManager.unload(id, soundPoolGeneration) } catch (_: Throwable) {}
                     }
                     audio.soundID = null
                 }
@@ -481,9 +478,9 @@ open class SVGAVideoEntity {
                 }
             }
             try {
-                if (usesSharedSoundPool && soundPoolGeneration == SVGASoundManager.currentGeneration()) {
+                if (usesSharedSoundPool) {
                     audioList.forEach { audio ->
-                        audio.soundID?.let { id -> cleanup { SVGASoundManager.unload(id) } }
+                        audio.soundID?.let { id -> cleanup { SVGASoundManager.unload(id, soundPoolGeneration) } }
                     }
                 }
                 cleanup { soundPool?.setOnLoadCompleteListener(null) }

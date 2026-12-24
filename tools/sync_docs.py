@@ -32,7 +32,7 @@ def version_md(zh):
 | 状态 | 版本与边界 |
 |---|---|
 | Maven Central | `{published}`，已发布 P0 + 已有能力；[发布 Workflow](https://github.com/rendonglugit/svga-next/actions/runs/{data['publishedRun']}) |
-| 本工程 main / Demo | `{source}`，P1/P2 及中英文 Demo 源码，未作为新 Maven 版本发布 |
+| 本工程 main / Demo | `{source}`，P1/P2、稳定性修复及中英文 Demo 源码；须通过发布门禁，尚未作为新 Maven 版本发布 |
 | 已验收源码基线 | `{data['validatedSourceCommit'][:7]}`，{data['validatedTests']} 项测试全绿、{data['validatedSourceFiles']} 个源码文件审计；[Android CI / APK](https://github.com/rendonglugit/svga-next/actions/runs/{data['validatedSourceRun']}) |
 | 真实设备数据 | 历史 `{data['historicalDeviceBenchmarkVersion']}`；未产生 P1/P2 的全新真机对比数据 |'''
     return f'''[![Maven Central {published}](https://img.shields.io/badge/Maven%20Central-{published}-blue.svg)](https://central.sonatype.com/artifact/io.github.rendonglugit/svga-compat/{published}) ![main {source}](https://img.shields.io/badge/main-{source.replace("-", "--")}-teal.svg) ![Apache 2.0](https://img.shields.io/badge/license-Apache--2.0-green.svg) ![Android API {min_sdk}+](https://img.shields.io/badge/Android-API%20{min_sdk}%2B-green.svg) ![Kotlin {kotlin}](https://img.shields.io/badge/Kotlin-{kotlin}-purple.svg)
@@ -40,7 +40,7 @@ def version_md(zh):
 | Status | Version and scope |
 |---|---|
 | Maven Central | `{published}`, published P0 and existing capabilities; [release workflow](https://github.com/rendonglugit/svga-next/actions/runs/{data['publishedRun']}) |
-| Main / Demo | `{source}`, P1/P2 and bilingual sample from source; no new Maven publication |
+| Main / Demo | `{source}`, P1/P2, stability fixes and bilingual sample from source; release gated, no new Maven publication |
 | Validated source baseline | `{data['validatedSourceCommit'][:7]}`: {data['validatedTests']} passing tests / {data['validatedSourceFiles']} audited source files; [Android CI / APK](https://github.com/rendonglugit/svga-next/actions/runs/{data['validatedSourceRun']}) |
 | Real-device evidence | Historical `{data['historicalDeviceBenchmarkVersion']}`; no new P1/P2 device comparison |'''
 def features_md(zh):
@@ -72,7 +72,7 @@ def demos_html():
 def version_html():
     return f'''    <div class="release-strip">
       <div><span class="status-tag">Maven Central</span> <strong>{esc(published)}</strong><p>{bi("Published P0 and prior capabilities.","正式发布 P0 与已有能力。")}</p></div>
-      <div><span class="status-tag">main / Demo</span> <strong>{esc(source)}</strong><p>{bi("P1/P2 and the bilingual sample, source only.","P1/P2 与中英文 Demo，尚未发布新 Maven 版本。")}</p></div>
+      <div><span class="status-tag">main / Demo</span> <strong>{esc(source)}</strong><p>{bi("P1/P2, stability fixes and bilingual sample; release gated.","P1/P2、稳定性修复和中英文 Demo；发布门禁未通过。")}</p></div>
       <div><span class="status-tag">{bi("Verified baseline","验收基线")}</span> <strong>{esc(data["validatedSourceCommit"][:7])}</strong><p>{bi(str(data["validatedTests"])+" tests passed; "+str(data["validatedSourceFiles"])+" audited files.",str(data["validatedTests"])+" 项测试通过；"+str(data["validatedSourceFiles"])+" 个文件审计。")} <a href="https://github.com/rendonglugit/svga-next/actions/runs/{data['validatedSourceRun']}">{bi("Build artifacts","构建产物")}</a></p></div>
     </div>
     <p class="section-sub">{bi(f"Android API {min_sdk}+ · compileSdk {compile_sdk} · Kotlin {kotlin}", f"Android API {min_sdk}+ · compileSdk {compile_sdk} · Kotlin {kotlin}")}</p>'''

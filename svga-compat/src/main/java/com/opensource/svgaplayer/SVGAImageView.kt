@@ -12,10 +12,10 @@ import dev.svganext.player.SVGADynamicEntity as CoreDynamicEntity
 /**
  * Drop-in replacement for com.opensource.svgaplayer.SVGAImageView.
  *
- * Fully compatible with existing XML layout declarations (including app:source,
- * autoPlay, loopCount, fillMode) and existing Java/Kotlin code, while utilizing
- * SVGA-Next's zero-allocation Canvas drawing, robust locking engine, and automatic
- * reference-counted resource disposal.
+ * Supports common legacy XML declarations (app:source, autoPlay, loopCount,
+ * fillMode) and Java/Kotlin source migration, with reusable Canvas scratch
+ * storage and reference-counted resource ownership. Validate actual assets and
+ * integration behavior; complete ABI or pixel-equivalence is not guaranteed.
  */
 open class SVGAImageView @JvmOverloads constructor(
     context: Context,
@@ -26,6 +26,9 @@ open class SVGAImageView @JvmOverloads constructor(
     private var currentEntity: SVGAVideoEntity? = null
 
     var startAfterAttached: Boolean = false
+
+    override fun adoptXmlVideoItem(videoItem: CoreEntity): CoreEntity =
+        if (videoItem is SVGAVideoEntity) videoItem else SVGAVideoEntity(videoItem)
 
     override fun setVideoItem(videoItem: CoreEntity?) {
         setVideoItem(videoItem, CoreDynamicEntity())

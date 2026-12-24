@@ -17,7 +17,7 @@ import android.widget.*
 import dev.svganext.player.SVGAImageView
 import dev.svganext.player.SVGAParser
 import dev.svganext.player.SVGAVideoEntity
-import dev.svganext.sample.performance.BenchmarkGcHelper
+import dev.svganext.sample.performance.BenchmarkGcScope
 import dev.svganext.sample.performance.BenchmarkSource
 import dev.svganext.upstream.SVGAImageView as OfficialView
 import dev.svganext.upstream.SVGAParser as OfficialParser
@@ -26,6 +26,7 @@ import java.net.URL
 
 /** 专供 Android Studio Profiler 监测的普通页面独立单体测试 */
 class NormalPerformanceActivity : Activity() {
+    private val gcScope = BenchmarkGcScope()
     private val LOG_TAG = "SVGA_PROFILER"
     private var isSvgaNext = true
     private var isPlaying = false
@@ -179,7 +180,7 @@ class NormalPerformanceActivity : Activity() {
     private fun triggerGc(onComplete: (() -> Unit)? = null) {
         Log.i(LOG_TAG, ">>> TRIGGER FORCED GC <<<")
         statusText.text = SampleI18n.t("状态：正在执行深度 GC 归一化…", "Normalizing memory with GC…")
-        BenchmarkGcHelper.forceGcAndStabilize {
+        gcScope.run {
             statusText.text = SampleI18n.t("状态：GC 归一化完成，当前堆：${it.javaHeapBytes / 1048576} MiB", "GC complete · Java heap: ${it.javaHeapBytes / 1048576} MiB")
             onComplete?.invoke()
         }
@@ -328,9 +329,15 @@ class NormalPerformanceActivity : Activity() {
     }
 
     override fun onDestroy() {
+        gcScope.cancel()
         releaseView()
         handler.removeCallbacksAndMessages(null)
         super.onDestroy()
+    }
+
+    override fun onStop() {
+        gcScope.cancel()
+        super.onStop()
     }
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()

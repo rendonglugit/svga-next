@@ -88,6 +88,7 @@ class RuntimeLabActivity : Activity() {
         control("冷/热各 2 路请求", "Cold / warm · 2 requests") { runBatch(2) }
         control("冷/热各 6 路请求", "Cold / warm · 6 requests") { runBatch(6) }
         control("预取后前台加载", "Prefetch, then foreground load") { runPrefetch() }
+        control("排队预取的前台提升", "Promote a queued prefetch") { runQueuedPromotion() }
         control("比较原图 / SMALL / MEDIUM", "Compare ORIGINAL / SMALL / MEDIUM") { runTiers() }
         body.addView(DemoUi.heading(this, t("可见性与播放", "Visibility and playback")))
         preview = ManagedSvgaImageView(this).apply {
@@ -231,6 +232,48 @@ class RuntimeLabActivity : Activity() {
                 status.text = t("预取实验完成。以上命中值来自实际缓存查询。", "Prefetch experiment complete. Hits above are observed lookups.")
             }
         }
+    }
+
+    private fun runQueuedPromotion() {
+        val epoch = reset()
+        loader.clearMemoryCache()
+        val before = loader.diagnostics()
+        var completions = 0
+        fun finished(label: String, success: Boolean) {
+            if (!valid(epoch)) return
+            append("$label: " + if (success) t("成功", "Succeeded") else t("失败", "Failed"))
+            if (++completions == 3) {
+                append(delta(before) + "\n" + cacheState())
+                status.text = t("提升实验完成；队列状态是实测，不代表速度提升。", "Promotion experiment complete; queue states are observed, not a speed claim.")
+            }
+        }
+
+        // The runtime drains speculative flights on a later main-Looper turn.
+        // Enqueue a different tier first, then the exact request to promote.
+        // Observe synchronous queue/started counters before yielding the Looper.
+        status.text = t("正在观察排队预取的前台提升…", "Observing queued prefetch promotion…")
+        handles += loader.prefetch(request.copy(decodeTier = SvgaDecodeTier.SMALL)) {
+            finished(t("其它排队预取 (SMALL)", "Other queued prefetch (SMALL)"), it.isSuccess)
+        }
+        handles += loader.prefetch(request) {
+            finished(t("目标预取 (ORIGINAL)", "Target prefetch (ORIGINAL)"), it.isSuccess)
+        }
+        val queued = loader.diagnostics()
+        append(t("提升前：排队=${queued.queuedPrefetchFlights}；新解码=${queued.startedDecodes - before.startedDecodes}",
+            "Before promotion: queued=${queued.queuedPrefetchFlights}; new decodes=${queued.startedDecodes - before.startedDecodes}"))
+        handles += loader.load(request) { result ->
+            result.getOrNull()?.close()
+            finished(t("同键前台请求", "Exact foreground request"), result.isSuccess)
+        }
+        val promoted = loader.diagnostics()
+        append(t("提升后：排队=${promoted.queuedPrefetchFlights}；新解码=${promoted.startedDecodes - before.startedDecodes}；合并=${promoted.coalescedRequests - queued.coalescedRequests}；拒绝=${promoted.rejectedDecodes - before.rejectedDecodes} / ${promoted.rejectedPrefetchRequests - before.rejectedPrefetchRequests}",
+            "After promotion: queued=${promoted.queuedPrefetchFlights}; new decodes=${promoted.startedDecodes - before.startedDecodes}; joined=${promoted.coalescedRequests - queued.coalescedRequests}; decode/prefetch rejections=${promoted.rejectedDecodes - before.rejectedDecodes} / ${promoted.rejectedPrefetchRequests - before.rejectedPrefetchRequests}"))
+        val observed = queued.queuedPrefetchFlights == 2 &&
+            promoted.queuedPrefetchFlights == 1 &&
+            promoted.startedDecodes - before.startedDecodes == 1L &&
+            promoted.coalescedRequests - queued.coalescedRequests == 1L
+        append(if (observed) t("已观察到同键提升，另一个预取保持排队。", "Observed exact-key promotion; the other prefetch remains queued.")
+            else t("本轮未观察到预期队列状态；请检查计数。", "Expected queue state was not observed in this run; inspect the counters."))
     }
 
     private fun runTiers() {

@@ -26,6 +26,10 @@ internal class SVGACanvasDrawer(
     private val textShaderCache: HashMap<String, Pair<Bitmap, BitmapShader>> = hashMapOf()
     private var lastTextVersion: Long = -1L
     private val dashEffects = DashEffectCache()
+    // Scratch storage belongs to one drawable. Reentrant draws on a custom
+    // callback must not overwrite an outer traversal or its matrices/caches.
+    private var drawing = false
+    private var clearRequested = false
 
     private class HitArea {
         var key: String = ""
@@ -49,7 +53,7 @@ internal class SVGACanvasDrawer(
     /** Exact transformed image rectangle hit, in this drawable's canvas coordinates.
      * Does not promise pixel-accurate matte/clip-path/transparent-image hit testing. */
     internal fun hitTest(x: Float, y: Float): String? {
-        if (hitVersion != dynamicItem.clickVersion || !x.isFinite() || !y.isFinite()) return null
+        if (drawing || hitVersion != dynamicItem.clickVersion || !x.isFinite() || !y.isFinite()) return null
         for (index in hitAreaCount - 1 downTo 0) {
             val area = hitAreas[index]
             if (dynamicItem.dynamicHidden[area.key] == true ||
@@ -68,6 +72,16 @@ internal class SVGACanvasDrawer(
     }
 
     fun clearTransientCaches() {
+        if (drawing) {
+            clearRequested = true
+            hitAreaCount = 0
+            hitVersion = -1
+            return
+        }
+        disposeTransientCaches()
+    }
+
+    private fun disposeTransientCaches() {
         drawTextCache.clear()
         textShaderCache.clear()
         lastTextVersion = -1L
@@ -82,58 +96,91 @@ internal class SVGACanvasDrawer(
 
     fun drawFrame(canvas: Canvas, frameIndex: Int, scaleType: ImageView.ScaleType, playAudio: Boolean,
                   recordHitAreas: Boolean = true) {
-        clickKeysThisFrame.clear()
-        if (recordHitAreas) {
-            hitAreaCount = 0
-            hitVersion = dynamicItem.clickVersion
-        }
-        super.drawFrame(canvas, frameIndex, scaleType)
-        if (playAudio) {
-            audioPlayback.onFrame(frameIndex)
-        }
-        if (canvas.width <= 0 || canvas.height <= 0) { finishClickBounds(); return }
-        val sprites = requestFrameSprites(frameIndex)
-        if (sprites.isEmpty()) { finishClickBounds(); return }
-        var saveID = -1
-        // Preserve the existing format contract: matte declarations begin the
-        // visible sprite stream. Missing masks leave content unmasked.
-        val hasMatteLayer = sprites[0].isMatte && Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP
+        // A callback may try to inspect this same Drawable recursively. Skip
+        // nested draws rather than mutate the active frame's scratch storage.
+        if (drawing) return
+        drawing = true
+        val entrySaveCount = canvas.saveCount
+        var complete = false
         try {
-            for (index in sprites.indices) {
-                val sprite = sprites[index]
-                if (!hasMatteLayer) {
+            clickKeysThisFrame.clear()
+            if (recordHitAreas) {
+                hitAreaCount = 0
+                hitVersion = dynamicItem.clickVersion
+            }
+            super.drawFrame(canvas, frameIndex, scaleType)
+            if (playAudio) audioPlayback.onFrame(frameIndex)
+            if (clearRequested || canvas.width <= 0 || canvas.height <= 0) return
+            val sprites = requestFrameSprites(frameIndex)
+            if (sprites.isEmpty()) {
+                complete = true
+                return
+            }
+            var saveID = -1
+            val hasMatteLayer = sprites[0].isMatte && Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP
+            try {
+                for (index in sprites.indices) {
+                    if (clearRequested) break
+                    val sprite = sprites[index]
+                    if (!hasMatteLayer) {
+                        drawSprite(sprite, canvas, frameIndex, recordHitAreas)
+                        continue
+                    }
+                    if (sprite.isMatte) {
+                        rememberMatte(sprite)
+                        continue
+                    }
+                    val matteKey = sprite.matteKey
+                    val previous = sprites.getOrNull(index - 1)
+                    val next = sprites.getOrNull(index + 1)
+                    if (!matteKey.isNullOrEmpty() && previous?.takeUnless { it.isMatte }?.matteKey != matteKey) {
+                        saveID = canvas.saveLayer(0f, 0f, canvas.width.toFloat(), canvas.height.toFloat(), null)
+                    }
                     drawSprite(sprite, canvas, frameIndex, recordHitAreas)
-                    continue
-                }
-                if (sprite.isMatte) {
-                    rememberMatte(sprite)
-                    continue
-                }
-                val matteKey = sprite.matteKey
-                val previous = sprites.getOrNull(index - 1)
-                val next = sprites.getOrNull(index + 1)
-                if (!matteKey.isNullOrEmpty() && previous?.takeUnless { it.isMatte }?.matteKey != matteKey) {
-                    saveID = canvas.saveLayer(0f, 0f, canvas.width.toFloat(), canvas.height.toFloat(), null)
-                }
-                drawSprite(sprite, canvas, frameIndex, recordHitAreas)
-                if (!matteKey.isNullOrEmpty() && next?.takeUnless { it.isMatte }?.matteKey != matteKey && saveID != -1) {
-                    try {
-                        findMatte(sprite)?.let { mask ->
-                            drawSprite(mask, sharedValues.shareMatteCanvas(canvas.width, canvas.height), frameIndex,
-                                recordHitAreas = false)
-                            canvas.drawBitmap(sharedValues.sharedMatteBitmap(), 0f, 0f, sharedValues.shareMattePaint())
+                    if (clearRequested) break
+                    if (!matteKey.isNullOrEmpty() && next?.takeUnless { it.isMatte }?.matteKey != matteKey && saveID != -1) {
+                        try {
+                            findMatte(sprite)?.let { mask ->
+                                drawSprite(mask, sharedValues.shareMatteCanvas(canvas.width, canvas.height), frameIndex,
+                                    recordHitAreas = false)
+                                if (!clearRequested) {
+                                    canvas.drawBitmap(sharedValues.sharedMatteBitmap(), 0f, 0f, sharedValues.shareMattePaint())
+                                }
+                            }
+                        } finally {
+                            canvas.restoreToCount(saveID)
+                            saveID = -1
                         }
-                    } finally {
-                        canvas.restoreToCount(saveID)
-                        saveID = -1
                     }
                 }
+            } finally {
+                if (saveID != -1) canvas.restoreToCount(saveID)
+                releaseFrameSprites(sprites)
             }
+            complete = !clearRequested
         } finally {
-            // Even custom drawers throwing must not strand scratch slots or a layer.
-            if (saveID != -1) canvas.restoreToCount(saveID)
-            releaseFrameSprites(sprites)
-            finishClickBounds()
+            // Restore every outstanding save, including one left by a throwing
+            // custom drawer. Never publish hit geometry from an aborted frame.
+            try {
+                canvas.restoreToCount(entrySaveCount)
+            } finally {
+                try {
+                    if (clearRequested) {
+                        disposeTransientCaches()
+                    } else if (complete) {
+                        finishClickBounds()
+                    } else {
+                        if (recordHitAreas) {
+                            hitAreaCount = 0
+                            hitVersion = -1
+                        }
+                        dynamicItem.mClickMap.clear()
+                    }
+                } finally {
+                    clearRequested = false
+                    drawing = false
+                }
+            }
         }
     }
 
@@ -158,7 +205,9 @@ internal class SVGACanvasDrawer(
         val imageKey = sprite.imageKey ?: return
         if (dynamicItem.dynamicHidden[imageKey] == true) return
         drawImage(sprite, canvas, recordHitAreas)
+        if (clearRequested) return
         drawShape(sprite, canvas)
+        if (clearRequested) return
         drawDynamic(sprite, canvas, frameIndex)
     }
 
@@ -465,20 +514,27 @@ internal class SVGACanvasDrawer(
     }
 
     private fun drawDynamic(sprite: SVGADrawerSprite, canvas: Canvas, frameIndex: Int) {
-        val imageKey = sprite.imageKey ?: return
+        val imageKey = sprite.imageKey
         dynamicItem.dynamicDrawer[imageKey]?.let {
             val frameMatrix = shareFrameMatrix(sprite.frameEntity.frameData)
-            canvas.save()
-            canvas.concat(frameMatrix)
-            it.invoke(canvas, frameIndex)
-            canvas.restore()
+            val saveCount = canvas.save()
+            try {
+                canvas.concat(frameMatrix)
+                it.invoke(canvas, frameIndex)
+            } finally {
+                canvas.restoreToCount(saveCount)
+            }
         }
+        if (clearRequested) return
         dynamicItem.dynamicDrawerSized[imageKey]?.let {
             val frameMatrix = shareFrameMatrix(sprite.frameEntity.frameData)
-            canvas.save()
-            canvas.concat(frameMatrix)
-            it.invoke(canvas, frameIndex, sprite.frameEntity.layoutWidth.toInt(), sprite.frameEntity.layoutHeight.toInt())
-            canvas.restore()
+            val saveCount = canvas.save()
+            try {
+                canvas.concat(frameMatrix)
+                it.invoke(canvas, frameIndex, sprite.frameEntity.layoutWidth.toInt(), sprite.frameEntity.layoutHeight.toInt())
+            } finally {
+                canvas.restoreToCount(saveCount)
+            }
         }
     }
 

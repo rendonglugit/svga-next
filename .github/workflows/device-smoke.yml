@@ -1,0 +1,75 @@
+name: Android device smoke
+on:
+  push:
+    paths-ignore: ['docs/**', 'README.md', 'README.zh-CN.md', 'CONTRIBUTING.md']
+  pull_request:
+    paths-ignore: ['docs/**', 'README.md', 'README.zh-CN.md', 'CONTRIBUTING.md']
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  instrumented:
+    name: Framework smoke (API ${{ matrix.api }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - api: 23
+            abi: x86
+          - api: 35
+            abi: x86_64
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: ''
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Install Android platform and emulator image
+        env:
+          IMAGE: system-images;android-${{ matrix.api }};google_apis;${{ matrix.abi }}
+        run: |
+          set -euo pipefail
+          sdkmanager 'platform-tools' 'platforms;android-35' 'build-tools;35.0.0' 'emulator' "$IMAGE"
+          test -e /dev/kvm
+          sudo chmod 666 /dev/kvm
+          printf 'no\n' | avdmanager create avd --force --name svga-smoke --package "$IMAGE"
+      - name: Build test and application APK
+        run: ./gradlew :sample:assembleDebug :sample:assembleDebugAndroidTest
+      - name: Boot emulator and run instrumented tests
+        env:
+          EXPECTED_API: ${{ matrix.api }}
+        run: |
+          set -euo pipefail
+          mkdir -p device-smoke
+          emulator -avd svga-smoke -no-window -no-snapshot-load -no-snapshot-save -no-boot-anim -no-audio -gpu swiftshader_indirect >device-smoke/emulator.log 2>&1 &
+          emulator_pid=$!
+          trap 'adb logcat -d > device-smoke/logcat.txt || true; adb emu kill || true; kill "$emulator_pid" 2>/dev/null || true' EXIT
+          timeout 360 adb wait-for-device
+          timeout 360 bash -c 'until [ "$(adb shell getprop sys.boot_completed | tr -d "\r")" = 1 ]; do sleep 3; done'
+          adb shell input keyevent 82
+          actual_api=$(adb shell getprop ro.build.version.sdk | tr -d '\r\n')
+          printf 'Expected API %s; actual API %s\n' "$EXPECTED_API" "$actual_api" | tee device-smoke/device-api.txt
+          test "$actual_api" = "$EXPECTED_API"
+          sha256sum sample/build/outputs/apk/debug/*.apk sample/build/outputs/apk/androidTest/debug/*.apk > device-smoke/apk-sha256.txt
+          python3 tools/release_gate.py --fingerprint > device-smoke/source-sha256.txt
+          ./gradlew :sample:connectedDebugAndroidTest
+          python3 tools/device_smoke_report.py sample/build/outputs/androidTest-results/connected | tee device-smoke/validation.txt
+      - name: Store device test results
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: device-smoke-api-${{ matrix.api }}
+          if-no-files-found: error
+          path: |
+            sample/build/outputs/androidTest-results/**
+            sample/build/reports/androidTests/**
+            device-smoke/**

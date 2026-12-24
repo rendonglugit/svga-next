@@ -86,6 +86,8 @@ class ManagedSvgaImageView @JvmOverloads constructor(
 
     override fun shouldLoadSourceFromAttributes(): Boolean = false
 
+    override fun hasPendingManagedImageBinding(): Boolean = binding != null
+
     fun bind(loader: SvgaLoader, request: SvgaRequest, dynamic: SVGADynamicEntity = SVGADynamicEntity()) {
         checkMainThread()
         releaseDisplay()

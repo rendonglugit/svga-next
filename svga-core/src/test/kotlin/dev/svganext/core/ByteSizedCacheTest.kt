@@ -121,6 +121,26 @@ class ByteSizedCacheTest {
         assertEquals(1, second.disposed.get())
     }
 
+    @Test fun deferredInsertionPublishesBeforeRetirementAndPreservesClientOwnership() {
+        val cache = cache(4)
+        val old = Value(4)
+        val incoming = Value(4)
+        cache.putAndAcquire("old", old).close()
+        val deferred = cache.putAndAcquireDeferred("new", incoming)
+        assertNull(cache.acquire("old"))
+        cache.acquire("new")!!.use { assertSame(incoming, it.value) }
+        assertEquals(0, old.disposed.get())
+        assertEquals(CacheStats(4, 4, 1), cache.stats())
+        cache.close()
+        assertEquals(0, incoming.disposed.get())
+        deferred.close()
+        deferred.close()
+        assertEquals(1, old.disposed.get())
+        assertSame(incoming, deferred.lease.value)
+        deferred.lease.close()
+        assertEquals(1, incoming.disposed.get())
+    }
+
     @Test fun replacingKeyDoesNotDisposeItsActiveOldValue() {
         val cache = cache(10)
         val oldValue = Value(4)

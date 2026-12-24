@@ -46,8 +46,16 @@ class SvgaLoader internal constructor(
     context: Context,
     config: SvgaConfig,
     private val decoder: VideoDecoder,
-    private val dispose: (SVGAVideoEntity) -> Unit = { it.clear() },
+    private val postDelivery: (Handler, Runnable) -> Boolean,
+    private val dispose: (SVGAVideoEntity) -> Unit,
 ) : AutoCloseable, ComponentCallbacks2 {
+    internal constructor(
+        context: Context,
+        config: SvgaConfig,
+        decoder: VideoDecoder,
+        dispose: (SVGAVideoEntity) -> Unit = { it.clear() },
+    ) : this(context, config, decoder, { handler, task -> handler.post(task) }, dispose)
+
     constructor(context: Context, config: SvgaConfig = SvgaConfig()) :
         this(context, config, ParserVideoDecoder(context))
 
@@ -220,6 +228,8 @@ class SvgaLoader internal constructor(
     private fun complete(flight: Flight, decoded: Result<SVGAVideoEntity>) {
         val deliveries = ArrayList<Pair<Waiter, Result<ResourceLease<SVGAVideoEntity>>>>()
         var discard: SVGAVideoEntity? = null
+        var insertion: ByteSizedCache.DeferredInsertion<SVGAVideoEntity>? = null
+        val abandonedDeliveries = ArrayList<ResourceLease<SVGAVideoEntity>>()
         synchronized(lock) {
             if (flight.completed) {
                 // A duplicate callback must not clear the already shared first value.
@@ -240,15 +250,18 @@ class SvgaLoader internal constructor(
                         onSuccess = { entity ->
                             try {
                                 liveResources[entity] = entity.estimatedCacheWeightBytes
-                                val owner = cache.putAndAcquire(flight.key, entity)
-                                try {
-                                    listeners.forEach { deliveries.add(it to Result.success(owner.fork())) }
-                                } finally {
-                                    owner.close()
-                                }
+                                // Publish and pin before removing this synchronization
+                                // boundary. Retired owners and the temporary client
+                                // must be closed only after releasing the loader lock.
+                                val committed = cache.putAndAcquireDeferred(flight.key, entity)
+                                insertion = committed
+                                listeners.forEach { deliveries.add(it to Result.success(committed.lease.fork())) }
                             } catch (error: Exception) {
-                                // A failed put does not consume the candidate's ownership.
-                                discard = entity
+                                // Validation failure leaves raw ownership with us.
+                                // Once committed, the lease/cache owns the value.
+                                if (insertion == null) discard = entity
+                                deliveries.forEach { it.second.getOrNull()?.let(abandonedDeliveries::add) }
+                                deliveries.clear()
                                 listeners.forEach { deliveries.add(it to Result.failure(error)) }
                             }
                         },
@@ -257,9 +270,41 @@ class SvgaLoader internal constructor(
                 }
             }
         }
-        discard?.let(::releaseVideo)
-        deliveries.forEach { (waiter, result) -> waiter.enqueue(result) }
-        synchronized(lock) { schedulePrefetchLocked() }
+        // Queue results before retirement: a slow disposer must not delay
+        // incoming callbacks or hide the new cache entry from other callers.
+        val failures = CleanupFailures()
+        deliveries.forEach { (waiter, result) ->
+            // enqueue takes responsibility for the supplied lease even when
+            // posting fails. A failed waiter must not strand other forks.
+            failures.attempt { waiter.enqueue(result) }
+        }
+        failures.attempt { synchronized(lock) { schedulePrefetchLocked() } }
+        failures.attempt { discard?.let(::releaseVideo) }
+        abandonedDeliveries.forEach { lease -> failures.attempt { lease.close() } }
+        failures.attempt { insertion?.close() }
+        failures.attempt { insertion?.lease?.close() }
+        failures.rethrow()
+    }
+
+    /** Finish every independent cleanup, then preserve the first failure. */
+    private class CleanupFailures {
+        private var first: Throwable? = null
+        inline fun attempt(action: () -> Unit) {
+            try { action() } catch (error: Throwable) { record(error) }
+        }
+        fun record(error: Throwable) {
+            val before = first
+            if (before == null) first = error
+            else if (before !== error) {
+                // Do not bury a fatal VM/renderer failure beneath an ordinary
+                // cleanup exception; otherwise retain the original failure.
+                if (before is Exception && error !is Exception) {
+                    error.addSuppressed(before)
+                    first = error
+                } else before.addSuppressed(error)
+            }
+        }
+        fun rethrow() { first?.let { throw it } }
     }
 
     // A platform cleanup failure cannot invalidate the new owner committed by
@@ -273,16 +318,28 @@ class SvgaLoader internal constructor(
         }
     }
 
-    fun clearMemoryCache() = cache.clear()
+    // Memory callbacks and explicit cache maintenance can race close(). Do
+    // not hold the loader lock through cache disposal. A closed loader already
+    // relinquished cache ownership, so a concurrent late trim/clear is harmless.
+    private inline fun maintainCache(action: () -> Unit) {
+        synchronized(lock) { if (closed) return }
+        try { action() }
+        catch (error: IllegalStateException) {
+            if (synchronized(lock) { !closed }) throw error
+        }
+    }
+
+    fun clearMemoryCache() = maintainCache { cache.clear() }
 
     /** Trimming relinquishes cache ownership; currently displayed animations keep their leases. */
-    fun trimMemory(level: Int) {
+    fun trimMemory(level: Int) = maintainCache {
         val budget = cache.stats().maxBytes
         when {
             level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN -> cache.clear()
             level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL -> cache.clear()
             level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW -> cache.trimToSize(budget / 2)
             level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_MODERATE -> cache.trimToSize(budget - budget / 4)
+            else -> Unit
         }
     }
 
@@ -327,11 +384,13 @@ class SvgaLoader internal constructor(
             closed = true
             requests = pending.toList()
         }
-        handler.removeCallbacks(idleScan)
-        handler.removeCallbacks(prefetchDrain)
-        requests.forEach { it.cancel() }
-        application.unregisterComponentCallbacks(this)
-        cache.close()
+        val failures = CleanupFailures()
+        failures.attempt { handler.removeCallbacks(idleScan) }
+        failures.attempt { handler.removeCallbacks(prefetchDrain) }
+        requests.forEach { waiter -> failures.attempt { waiter.cancel() } }
+        failures.attempt { application.unregisterComponentCallbacks(this) }
+        failures.attempt { cache.close() }
+        failures.rethrow()
     }
 
     private class Flight(val key: String, val request: SvgaRequest) {
@@ -364,7 +423,7 @@ class SvgaLoader internal constructor(
                 result.getOrNull()?.close()
                 return
             }
-            val posted = handler.post {
+            val task = Runnable {
                 var listener: ((Result<ResourceLease<SVGAVideoEntity>>) -> Unit)? = null
                 val delivery = synchronized(stateLock) {
                     if (cancelled) null
@@ -374,7 +433,7 @@ class SvgaLoader internal constructor(
                         listener = observer
                         observer = null
                     }
-                } ?: return@post
+                } ?: return@Runnable
                 synchronized(lock) {
                     pending.remove(this)
                     if (delivery.isSuccess) {
@@ -387,9 +446,22 @@ class SvgaLoader internal constructor(
                 try {
                     checkNotNull(listener)(delivery)
                 } catch (error: Throwable) {
-                    delivery.getOrNull()?.close()
-                    throw error
+                    val failures = CleanupFailures()
+                    failures.record(error)
+                    failures.attempt { delivery.getOrNull()?.close() }
+                    failures.rethrow()
                 }
+            }
+            val posted = try { postDelivery(handler, task) }
+            catch (error: Throwable) {
+                // A failed post never transfers ownership to the observer.
+                // Cancel atomically so even a poster that queued before
+                // throwing cannot deliver a reclaimed result.
+                val failures = CleanupFailures()
+                failures.record(error)
+                failures.attempt { cancel() }
+                failures.rethrow()
+                false // rethrow above always exits.
             }
             if (!posted) cancel()
         }
@@ -416,10 +488,12 @@ class SvgaLoader internal constructor(
                     }
                 }
                 flight = null
-                schedulePrefetchLocked()
             }
-            release?.getOrNull()?.close()
-            cancelDecoder?.cancel()
+            val failures = CleanupFailures()
+            failures.attempt { synchronized(lock) { schedulePrefetchLocked() } }
+            failures.attempt { release?.getOrNull()?.close() }
+            failures.attempt { cancelDecoder?.cancel() }
+            failures.rethrow()
         }
     }
 }

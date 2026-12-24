@@ -20,7 +20,7 @@ import dev.svganext.runtime.ManagedSvgaImageView
 import dev.svganext.runtime.SvgaLoader
 import dev.svganext.runtime.SvgaRequest
 import dev.svganext.runtime.SvgaSource
-import dev.svganext.sample.performance.BenchmarkGcHelper
+import dev.svganext.sample.performance.BenchmarkGcScope
 import dev.svganext.sample.performance.BenchmarkConfig
 import dev.svganext.sample.performance.BenchmarkSource
 import dev.svganext.sample.performance.BenchmarkStatistics
@@ -33,6 +33,7 @@ import java.util.Locale
 
 /** 专供 Android Studio Memory Profiler 监测列表快速滑动时的内存波动与 GC 频率 */
 class ListPerformanceActivity : Activity() {
+    private val gcScope = BenchmarkGcScope()
     private val LOG_TAG = "SVGA_PROFILER"
     private enum class Engine(val id: String, val label: String) {
         NEXT("next", "SVGA-Next"), OFFICIAL("official", "官方原版"), OFFICIAL_CACHE("official-cache", "官方 + 缓存");
@@ -205,7 +206,7 @@ class ListPerformanceActivity : Activity() {
             textSize = 11f
             setOnClickListener {
                 Log.i(LOG_TAG, ">>> LIST_FORCED_GC <<<")
-                BenchmarkGcHelper.forceGcAndStabilize {
+                gcScope.run {
                     Toast.makeText(this@ListPerformanceActivity, SampleI18n.t("GC 完成，基准堆：${it.javaHeapBytes / 1048576} MiB", "GC complete · Java heap: ${it.javaHeapBytes / 1048576} MiB"), Toast.LENGTH_SHORT).show()
                 }
             }
@@ -574,6 +575,7 @@ class ListPerformanceActivity : Activity() {
     }
 
     override fun onDestroy() {
+        gcScope.cancel()
         disposed = true
         stopStress()
         recyclerView.adapter = null
@@ -583,6 +585,11 @@ class ListPerformanceActivity : Activity() {
         svgaNextLoader?.close()
         dev.svganext.player.SVGASoundManager.release()
         super.onDestroy()
+    }
+
+    override fun onStop() {
+        gcScope.cancel()
+        super.onStop()
     }
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()

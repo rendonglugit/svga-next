@@ -2,7 +2,7 @@ plugins { id("com.android.application"); kotlin("android") }
 android {
     namespace = "dev.svganext.sample"
     compileSdk = 35
-    defaultConfig { applicationId = "dev.svganext.sample"; minSdk = 21; targetSdk = 35; versionCode = 6; versionName = rootProject.version.toString() }
+    defaultConfig { applicationId = "dev.svganext.sample"; minSdk = 21; targetSdk = 35; versionCode = 6; versionName = rootProject.version.toString(); testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner" }
     buildFeatures { buildConfig = true }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     testOptions { unitTests.isIncludeAndroidResources = true }
@@ -32,4 +32,7 @@ dependencies {
     implementation("androidx.recyclerview:recyclerview:1.3.2")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.16.1")
+    androidTestImplementation("androidx.test:runner:1.6.2")
+    androidTestImplementation("androidx.test:core:1.6.1")
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
 }

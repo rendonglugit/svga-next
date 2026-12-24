@@ -125,6 +125,155 @@ class PlaybackLifecycleTest {
         }
     }
 
+    // Use a synthetic locally cached movie; no external network is contacted.
+    private fun withXmlSource(
+        create: (android.content.Context, android.util.AttributeSet) -> SVGAImageView = { context, attrs -> SVGAImageView(context, attrs) },
+        block: (SVGAImageView, java.util.concurrent.ThreadPoolExecutor) -> Unit,
+    ) {
+        val context = controller.get()
+        SVGACache.onCreate(context)
+        val url = "https://example.invalid/${java.util.UUID.randomUUID()}.svga"
+        val cached = SVGACache.buildSvgaFile(SVGACache.buildCacheKey(url))
+        val movie = MovieEntity.Builder().version("2.0").params(
+            MovieParams.Builder().fps(20).frames(3).viewBoxWidth(16f).viewBoxHeight(16f).build()
+        ).build()
+        java.util.zip.DeflaterOutputStream(cached.outputStream()).use {
+            it.write(MovieEntity.ADAPTER.encode(movie))
+        }
+        val original = SVGAParser.threadPoolExecutor
+        val executor = java.util.concurrent.ThreadPoolExecutor(
+            1, 1, 0L, java.util.concurrent.TimeUnit.MILLISECONDS,
+            java.util.concurrent.LinkedBlockingQueue()
+        )
+        SVGAParser.threadPoolExecutor = executor
+        val xml = create(context, Robolectric.buildAttributeSet()
+            .addAttribute(R.attr.source, url).addAttribute(R.attr.autoPlay, "false").build())
+        try { block(xml, executor) }
+        finally {
+            xml.clear()
+            executor.shutdownNow()
+            SVGAParser.threadPoolExecutor = original
+            cached.delete()
+            shadowOf(Looper.getMainLooper()).idle()
+        }
+    }
+
+    @Test fun clearedXmlSourceCannotInstallQueuedDecodeAfterAttach() {
+        withXmlSource { xml, executor ->
+            xml.clear()
+            executor.submit {}.get(5, java.util.concurrent.TimeUnit.SECONDS)
+            (view.parent as FrameLayout).addView(xml, FrameLayout.LayoutParams(100, 100))
+            shadowOf(Looper.getMainLooper()).idle()
+            assertNull(xml.drawable)
+        }
+    }
+
+    @Test fun pendingXmlSourceCannotReplaceManuallyBoundItem() {
+        withXmlSource { xml, executor ->
+            executor.submit {}.get(5, java.util.concurrent.TimeUnit.SECONDS)
+            shadowOf(Looper.getMainLooper()).idle()
+            assertNull(xml.drawable) // prepared, waiting for attachment
+            val manual = video()
+            try {
+                xml.setVideoItem(manual)
+                (view.parent as FrameLayout).addView(xml, FrameLayout.LayoutParams(100, 100))
+                shadowOf(Looper.getMainLooper()).idle()
+                assertSame(manual, (xml.drawable as SVGADrawable).videoItem)
+            } finally {
+                xml.clear()
+                manual.clear()
+            }
+        }
+    }
+
+    @Test fun xmlSourceStillInstallsStaticFrameOnFirstAttach() {
+        withXmlSource { xml, executor ->
+            executor.submit {}.get(5, java.util.concurrent.TimeUnit.SECONDS)
+            shadowOf(Looper.getMainLooper()).idle()
+            assertNull(xml.drawable)
+            (view.parent as FrameLayout).addView(xml, FrameLayout.LayoutParams(100, 100))
+            shadowOf(Looper.getMainLooper()).idle()
+            val loaded = xml.drawable as SVGADrawable
+            assertEquals(3, loaded.videoItem.frames)
+            assertFalse(loaded.cleared)
+            assertFalse(xml.isAnimating)
+            assertFalse(loaded.videoItem.isReleased)
+            xml.clear()
+            assertTrue("XML-owned video must be released on clear", loaded.videoItem.isReleased)
+        }
+    }
+
+    @Test fun installedXmlSourceReleasesOnManualReplacementWithoutClearingCallerItem() {
+        withXmlSource { xml, executor ->
+            executor.submit {}.get(5, java.util.concurrent.TimeUnit.SECONDS)
+            (view.parent as FrameLayout).addView(xml, FrameLayout.LayoutParams(100, 100))
+            shadowOf(Looper.getMainLooper()).idle()
+            val owned = (xml.drawable as SVGADrawable).videoItem
+            val manual = video()
+            try {
+                xml.setVideoItem(manual)
+                assertTrue(owned.isReleased)
+                assertSame(manual, (xml.drawable as SVGADrawable).videoItem)
+                xml.clear()
+                assertFalse("The externally supplied video remains caller-owned", manual.isReleased)
+            } finally { manual.clear() }
+        }
+    }
+
+    @Test fun imageResourceReplacementCancelsPendingXmlSourceBeforeAttach() {
+        withXmlSource { xml, executor ->
+            executor.submit {}.get(5, java.util.concurrent.TimeUnit.SECONDS)
+            shadowOf(Looper.getMainLooper()).idle()
+            xml.setImageResource(android.R.drawable.ic_menu_help)
+            (view.parent as FrameLayout).addView(xml, FrameLayout.LayoutParams(100, 100))
+            shadowOf(Looper.getMainLooper()).idle()
+            assertNotNull(xml.drawable)
+            assertFalse(xml.drawable is SVGADrawable)
+        }
+    }
+
+    @Test fun failedXmlInstallationClosesPrivatelyDecodedVideo() {
+        var rejected: SVGAVideoEntity? = null
+        withXmlSource(create = { context, attrs ->
+            object : SVGAImageView(context, attrs) {
+                override fun setVideoItem(videoItem: SVGAVideoEntity?) {
+                    rejected = videoItem
+                    throw IllegalStateException("Test failure before installation")
+                }
+            }
+        }) { xml, executor ->
+            executor.submit {}.get(5, java.util.concurrent.TimeUnit.SECONDS)
+            (view.parent as FrameLayout).addView(xml, FrameLayout.LayoutParams(100, 100))
+            shadowOf(Looper.getMainLooper()).idle()
+            assertNotNull(rejected)
+            assertTrue(rejected!!.isReleased)
+            assertNull(xml.drawable)
+        }
+    }
+
+    @Test fun bitmapReplacementStopsOldAudioBeforeAndroidDropsDrawableReference() {
+        val entity = video().apply { audioList = listOf(cue(1, 0, 9)) }
+        val recorder = Recorder()
+        val drawable = SVGADrawable(entity, SVGAAudioPlayback(entity, recorder))
+        val bitmap = Bitmap.createBitmap(16, 16, Bitmap.Config.ARGB_8888)
+        try {
+            view.setImageDrawable(drawable)
+            view.startAnimation()
+            animator(view).currentPlayTime = 100
+            assertEquals(listOf(1), recorder.samples)
+            view.setImageBitmap(bitmap)
+            assertEquals(listOf(100), recorder.stopped)
+            assertFalse(view.isAnimating)
+            assertTrue(drawable.cleared)
+            assertFalse(entity.isReleased)
+            assertFalse(view.drawable is SVGADrawable)
+        } finally {
+            view.clear()
+            entity.clear()
+            bitmap.recycle()
+        }
+    }
+
     private fun animator(view: SVGAImageView): ValueAnimator =
         SVGAImageView::class.java.getDeclaredField("mAnimator").apply { isAccessible = true }.get(view) as ValueAnimator
 

@@ -1,8 +1,6 @@
 name: Publish to Maven Central
 on:
   push:
-    tags:
-      - 'v*'
     branches:
       - main
     paths:
@@ -22,7 +20,29 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+      - name: Require versioned physical-device evidence
+        env:
+          EXPECTED_VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = refs/heads/main
+          version=$(sed -n 's/^[[:space:]]*version = "\([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\)"$/\1/p' build.gradle.kts)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          test -z "$EXPECTED_VERSION" || test "$EXPECTED_VERSION" = "$version"
+          python3 tools/release_gate.py --version "$version"
+          python3 tools/sync_docs.py --check
+  device:
+    needs: gate
+    uses: ./.github/workflows/device-smoke.yml
   publish:
+    needs: [gate, device]
+    outputs:
+      version: ${{ steps.release.outputs.version }}
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -37,17 +57,16 @@ jobs:
           set -euo pipefail
           version=$(sed -n 's/^[[:space:]]*version = "\([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\)"$/\1/p' build.gradle.kts)
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
-            test "$GITHUB_REF_NAME" = "v$version"
-          elif [[ "$GITHUB_REF" == refs/heads/main ]]; then
-            if [[ "$GITHUB_EVENT_NAME" == push ]]; then
-              test "$(cat .github/maven-release-version)" = "$version"
-            fi
-          else
-            echo "Releases must use main or a matching version tag." >&2
+          test "$GITHUB_REF" = refs/heads/main
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            test "$(cat .github/maven-release-version)" = "$version"
+          fi
+          python3 tools/release_gate.py --version "$version"
+          test -z "$EXPECTED_VERSION" || test "$EXPECTED_VERSION" = "$version"
+          if [[ -n "$(git ls-remote origin "refs/tags/v$version")" ]]; then
+            echo "Refusing publication: version tag already exists." >&2
             exit 1
           fi
-          test -z "$EXPECTED_VERSION" || test "$EXPECTED_VERSION" = "$version"
           for module in core player runtime compat; do
             url="https://repo.maven.apache.org/maven2/io/github/rendonglugit/svga-$module/$version/svga-$module-$version.pom"
             code=$(curl --silent --show-error --retry 3 --max-time 30 --output /dev/null --write-out '%{http_code}' "$url")
@@ -81,6 +100,10 @@ jobs:
       - name: Run unit tests and assemble sample
         run: ./gradlew :svga-core:test :svga-player:testDebugUnitTest :svga-runtime:testDebugUnitTest :svga-compat:testDebugUnitTest :sample:testDebugUnitTest :sample:assembleDebug :sample:assembleBenchmark
 
+      - name: Verify generated documentation and release guard
+        run: |
+          python3 tools/sync_docs.py --check
+          python3 -m unittest discover -s tools -p 'test_release_gate.py'
       - name: Build, sign and publish to staging repository
         env:
           SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
@@ -147,3 +170,60 @@ jobs:
           done
           echo "Publication still pending. Check deployment $DEPLOYMENT_ID in Central Portal before retrying." >&2
           exit 1
+
+
+      - name: Verify Maven Central bytes match staged artifacts
+        env:
+          VERSION: ${{ steps.release.outputs.version }}
+        run: |
+          set -euo pipefail
+          for module in core player runtime compat; do
+            suffix=aar
+            if [[ "$module" == core ]]; then suffix=jar; fi
+            base="io/github/rendonglugit/svga-$module/$VERSION/svga-$module-$VERSION"
+            path="$base.$suffix"
+            curl --fail --silent --show-error --retry 18 --retry-all-errors --retry-delay 10 --max-time 45 "https://repo.maven.apache.org/maven2/$path" -o "/tmp/$module.$suffix"
+            cmp "/tmp/$module.$suffix" "build/staging-repo/$path"
+          done
+      - name: Archive verified-source Demo APK
+        uses: actions/upload-artifact@v6
+        with:
+          name: versioned-release-demo
+          path: |
+            sample/build/outputs/apk/debug/*.apk
+            sample/build/outputs/apk/benchmark/*.apk
+          if-no-files-found: error
+
+  github-release:
+    needs: publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v5
+        with:
+          name: versioned-release-demo
+          path: release-demo
+      - name: Publish immutable source tag and Demo attachments
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.publish.outputs.version }}
+        run: |
+          set -euo pipefail
+          mapfile -t files < <(find release-demo -name '*.apk' -type f | sort)
+          test "${#files[@]}" -eq 2
+          mkdir assets
+          for file in "${files[@]}"; do
+            cp "$file" "assets/$(basename "$file")"
+          done
+          test "$(find assets -name '*.apk' -type f | wc -l)" -eq 2
+          (cd assets && sha256sum *.apk > SHA256SUMS)
+          # Never attach a Release to a differently targeted pre-existing tag.
+          ref="refs/tags/v$VERSION"
+          existing=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v$VERSION" --jq '.object.sha' 2>/dev/null || true)
+          if [[ -z "$existing" ]]; then
+            gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" -f "ref=$ref" -f "sha=$GITHUB_SHA"
+          else
+            test "$existing" = "$GITHUB_SHA"
+          fi
+          gh release create "v$VERSION" --verify-tag --repo "$GITHUB_REPOSITORY" --title "SVGA-Next $VERSION" --notes "Maven Central publication verified. Exact source: $GITHUB_SHA. APK checksums attached." assets/*

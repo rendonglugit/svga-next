@@ -17,7 +17,7 @@ import dev.svganext.player.SVGAImageView
 import dev.svganext.player.SVGAParser
 import dev.svganext.player.SVGAVideoEntity
 import dev.svganext.sample.performance.BenchmarkConfig
-import dev.svganext.sample.performance.BenchmarkGcHelper
+import dev.svganext.sample.performance.BenchmarkGcScope
 import dev.svganext.sample.performance.BenchmarkRunner
 import dev.svganext.sample.performance.BenchmarkScenario
 import dev.svganext.sample.performance.localizedEngineLabel
@@ -29,6 +29,7 @@ import java.util.Locale
 
 /** Same-resource, sequential device measurements; no prefilled performance scores. */
 class PerformanceActivity : Activity() {
+    private val gcScope = BenchmarkGcScope()
     private lateinit var sourceSpinner: Spinner
     private lateinit var scenarioSpinner: Spinner
     private lateinit var roundsSpinner: Spinner
@@ -233,6 +234,7 @@ class PerformanceActivity : Activity() {
         table.addView(metricRow(SampleI18n.t("指标", "Metric"), "SVGA-Next", SampleI18n.t("官方", "Official"), SampleI18n.t("官方+缓存", "Official + cache"), header = true))
         listOf(
             "parse" to SampleI18n.t("内核/网络解析中位 / P95 ms", "Decode / network median / P95 ms"), "repeat" to SampleI18n.t("重复加载中位 / P95 ms", "Repeat load median / P95 ms"),
+            "repeat_hits" to SampleI18n.t("重复加载命中 / 请求", "Repeat cache hits / requests"),
             "fps" to SampleI18n.t("实际绘制 / 素材 FPS", "Draw / source FPS"), "draw" to "onDraw P95 ms", "interval" to SampleI18n.t("主线程帧间隔 P95 ms", "Main-thread interval P95 ms"),
             "resource" to SampleI18n.t("位图+编码估算 MiB", "Bitmap + encoded estimate MiB"), "cache" to SampleI18n.t("重复加载缓存权重 KiB", "Repeat-load cache weight KiB"),
             "java" to SampleI18n.t("Java 堆快照变化 MiB", "Java heap change MiB"), "pss" to SampleI18n.t("进程 PSS 变化 MiB", "Process PSS change MiB")
@@ -255,12 +257,10 @@ class PerformanceActivity : Activity() {
         updatePreviewButtons()
         updatePreviewContainerHeight()
 
-        // 进入页面前自动执行一次 GC 归一化，并展示初始动画预览
-        BenchmarkGcHelper.forceGcAndStabilize {
-            status.text = SampleI18n.t("已完成页面进入 GC 归一化，基准内存：${it.javaHeapBytes / 1048576} MiB", "Initial GC complete · Java heap: ${it.javaHeapBytes / 1048576} MiB")
-            showLivePreview(currentPreviewEngine)
-        }
-
+        // The runner normalizes memory itself; avoid racing it with a second
+        // initial GC task (especially on automated launches).
+        if (report == null) status.text = SampleI18n.t("就绪 · 启动基准时自动执行 GC", "Ready · GC runs automatically when benchmarking")
+        if (!intent.getBooleanExtra("benchmark_auto", false)) showLivePreview(currentPreviewEngine)
         applyLaunchRequest(intent)
     }
 
@@ -390,9 +390,11 @@ class PerformanceActivity : Activity() {
 
     private fun runManualGc() {
         gcButton.isEnabled = false
+        start.isEnabled = false
         status.text = SampleI18n.t("正在执行深度 GC 归一化与引用清理…", "Running GC and clearing references…")
-        BenchmarkGcHelper.forceGcAndStabilize {
+        gcScope.run {
             gcButton.isEnabled = true
+            start.isEnabled = !running
             status.text = SampleI18n.t("手动 GC 归一化完成，当前 Java 堆：${it.javaHeapBytes / 1048576} MiB", "GC complete · Java heap: ${it.javaHeapBytes / 1048576} MiB")
         }
     }
@@ -427,6 +429,7 @@ class PerformanceActivity : Activity() {
 
     private fun begin() {
         if (running) return
+        gcScope.cancel()
         val enabled = if (Build.VERSION.SDK_INT >= 26) ValueAnimator.areAnimatorsEnabled()
                       else Settings.Global.getFloat(contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) > 0
         if (!enabled) { status.text = SampleI18n.t("系统已禁用动画，启用后才能比较播放性能", "System animations are disabled. Enable them before benchmarking playback."); return }
@@ -508,6 +511,8 @@ class PerformanceActivity : Activity() {
             return mapOf(
                 "parse" to "${format(engine.getDouble("kernel_parse_median_ms"))} / ${format(engine.getDouble("kernel_parse_p95_ms"))}",
                 "repeat" to "${format(engine.getDouble("repeat_load_median_ms"))} / ${format(engine.getDouble("repeat_load_p95_ms"))}",
+                "repeat_hits" to if (engine.has("repeat_requests") && !engine.isNull("repeat_requests") && !engine.isNull("repeat_cache_hits"))
+                    "${engine.getLong("repeat_cache_hits")} / ${engine.getLong("repeat_requests")}" else "—",
                 "fps" to fpsText,
                 "draw" to format(playback.takeUnless { it.isNull("on_draw_p95_ms") }?.getDouble("on_draw_p95_ms")),
                 "interval" to format(playback.takeUnless { it.isNull("main_callback_interval_p95_ms") }?.getDouble("main_callback_interval_p95_ms")),
@@ -535,6 +540,9 @@ class PerformanceActivity : Activity() {
         val scenarioLabel = BenchmarkScenario.entries.firstOrNull { it.name == data.optString("scenario") }?.label
             ?: SampleI18n.t("普通页面", "Single view")
         conditions.text = SampleI18n.t("[$scenarioLabel] ${data.getString("asset")} · ${data.getInt("samples")} 轮 · ${data.getInt("width_px")} × ${data.getInt("height_px")} px · ${data.getString("captured_at_utc")}", "[$scenarioLabel] ${data.getString("asset")} · ${data.getInt("samples")} samples · ${data.getInt("width_px")} × ${data.getInt("height_px")} px · ${data.getString("captured_at_utc")}")
+        conditions.append("\n" + if (data.optString("repeat_decode_policy") == "ORIGINAL")
+            SampleI18n.t("重复加载统一原图；内核解析按场景采样。", "All repeat loads use original resolution; kernel decode uses scenario sampling.")
+        else SampleI18n.t("历史结果：重复加载采样策略不一定一致。", "Historical result: repeat-load sampling may differ across engines."))
         export.isEnabled = !running
     }
 
@@ -576,12 +584,20 @@ class PerformanceActivity : Activity() {
     }
 
     override fun onPause() {
+        gcScope.cancel()
+        if (::gcButton.isInitialized) gcButton.isEnabled = true
+        if (::start.isInitialized) start.isEnabled = true
         cancel()
         stopCurrentPreview()
         super.onPause()
     }
 
     private fun writeState(state: String, error: String? = null) = File(folder, "status.json").writeText(JSONObject().put("state", state).put("error", error ?: JSONObject.NULL).toString())
+    override fun onStop() {
+        gcScope.cancel()
+        super.onStop()
+    }
+
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
     private fun text(value: String, size: Float, color: Int = Color.rgb(65, 75, 90)) = TextView(this).apply { text = value; textSize = size; setTextColor(color); setPadding(0, dp(3), 0, dp(3)) }
     private fun metricRow(label: String, left: String, right: String, control: String, header: Boolean = false) = LinearLayout(this).apply {

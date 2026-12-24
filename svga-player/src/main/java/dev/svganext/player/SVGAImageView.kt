@@ -4,8 +4,10 @@ import android.animation.Animator
 import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.Matrix
 import android.graphics.drawable.Drawable
+import android.net.Uri
 import android.os.Looper
 import android.os.Build
 import android.provider.Settings
@@ -63,11 +65,23 @@ open class SVGAImageView @JvmOverloads constructor(
     private var playbackGeneration = 0L
     private var audioVisible = false
     private var audioTemporarilyDetached = false
+    // Attribute decoding owns its result until installed, then the View retains
+    // ownership until that exact item is removed. Manually supplied entities
+    // remain the caller's responsibility.
+    // Explicit replacement/clear must invalidate pending asynchronous decode.
+    private var xmlSourceGeneration = 0L
+    private var xmlSourceCancel: (() -> Unit)? = null
+    private var pendingXmlVideo: SVGAVideoEntity? = null
+    private var installedXmlVideo: SVGAVideoEntity? = null
+    // ImageView can call virtual setters from its constructor before our state
+    // (or any runtime/compat subclass binding) is initialized.
+    private var replacementHooksReady = false
 
     init {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.JELLY_BEAN_MR2) {
             this.setLayerType(View.LAYER_TYPE_SOFTWARE, null)
         }
+        replacementHooksReady = true
         attrs?.let { loadAttrs(it) }
     }
 
@@ -103,35 +117,122 @@ open class SVGAImageView @JvmOverloads constructor(
     protected open fun shouldLoadSourceFromAttributes(): Boolean = true
 
     private fun parserSource(source: String) {
-        val refImgView = WeakReference<SVGAImageView>(this)
+        cancelXmlSource()
+        val generation = xmlSourceGeneration
+        val ref = WeakReference(this)
         val parser = SVGAParser(context)
-        if (source.startsWith("http://") || source.startsWith("https://")) {
-            parser.decodeFromURL(URL(source), createParseCompletion(refImgView))
-        } else {
-            parser.decodeFromAssets(source, createParseCompletion(refImgView))
-        }
-    }
-
-    private fun createParseCompletion(ref: WeakReference<SVGAImageView>): SVGAParser.ParseCompletion {
-        return object : SVGAParser.ParseCompletion {
+        val completion = object : SVGAParser.ParseCompletion {
             override fun onComplete(videoItem: SVGAVideoEntity) {
-                ref.get()?.startAnimation(videoItem)
+                // Parser callbacks arrive on the main looper, including cache hits.
+                val view = ref.get()
+                if (view == null || view.xmlSourceGeneration != generation) {
+                    videoItem.clear()
+                    return
+                }
+                view.xmlSourceCancel = null
+                view.pendingXmlVideo = videoItem
+                view.installXmlVideoIfAttached()
             }
 
-            override fun onError() {}
+            override fun onError() {
+                val view = ref.get() ?: return
+                if (view.xmlSourceGeneration == generation) view.xmlSourceCancel = null
+            }
+        }
+        xmlSourceCancel = if (source.startsWith("http://") || source.startsWith("https://")) {
+            try { parser.decodeFromURL(URL(source), completion) }
+            catch (error: Exception) {
+                LogUtils.error(TAG, error)
+                null
+            }
+        } else {
+            parser.decodeFromAssetsCancellable(source, completion)
         }
     }
 
-    private fun startAnimation(videoItem: SVGAVideoEntity) {
-        this@SVGAImageView.post {
-            setVideoItem(videoItem)
-            getSVGADrawable()?.scaleType = scaleType
-            if (mAutoPlay) {
-                startAnimation()
-            } else {
-                showFrameWithoutAnimation(0)
-            }
+    private fun cancelXmlSource() {
+        xmlSourceGeneration++
+        val cancel = xmlSourceCancel
+        xmlSourceCancel = null
+        val pending = pendingXmlVideo
+        pendingXmlVideo = null
+        try {
+            cancel?.invoke()
+        } finally {
+            // A decoded but never installed item has no external owner.
+            pending?.clear()
         }
+    }
+
+    /**
+     * A specialized View may transfer ownership of its privately decoded XML
+     * entity to an adapter/wrapper. The returned object now owns the playback
+     * resources; never independently clear the original after a shallow transfer.
+     */
+    protected open fun adoptXmlVideoItem(videoItem: SVGAVideoEntity): SVGAVideoEntity = videoItem
+
+    private fun installXmlVideoIfAttached() {
+        if (!isAttachedToWindow) return
+        val pending = pendingXmlVideo ?: return
+        pendingXmlVideo = null
+        var adopted = pending
+        try {
+            adopted = adoptXmlVideoItem(pending)
+            setVideoItem(adopted)
+            val installed = getSVGADrawable()
+            if (installed == null || installed.videoItem !== adopted) {
+                // A subclass may decline installation or replace the item.
+                adopted.clear()
+                return
+            }
+            installedXmlVideo = adopted
+            installed.scaleType = scaleType
+            if (mAutoPlay) startAnimation() else showFrameWithoutAnimation(0)
+        } catch (error: Throwable) {
+            // If installation failed before publication, release the private
+            // decoded item. If it was published, detach it before releasing.
+            // Never touch a replacement installed reentrantly by the host.
+            try {
+                if (getSVGADrawable()?.videoItem === adopted) {
+                    installedXmlVideo = adopted
+                    setImageDrawable(null)
+                } else if (!adopted.isReleased) adopted.clear()
+            } catch (cleanup: Throwable) {
+                if (cleanup !== error) error.addSuppressed(cleanup)
+            }
+            if (error !is Exception) throw error
+            LogUtils.error(TAG, error)
+        }
+    }
+
+    /** Runtime subclasses may have in-flight bindings without a Drawable yet. */
+    protected open fun hasPendingManagedImageBinding(): Boolean = false
+
+    private fun beforeOrdinaryImageReplacement() {
+        if (!replacementHooksReady) return
+        if (xmlSourceCancel != null || pendingXmlVideo != null || installedXmlVideo != null ||
+            drawable is SVGADrawable || mAnimator != null || hasPendingManagedImageBinding()) {
+            // Use virtual dispatch while the old Drawable is still discoverable,
+            // so managed/compat ownership transitions also run.
+            setImageDrawable(null)
+        }
+    }
+
+    // Android's resource/URI setters bypass setImageDrawable; setImageBitmap
+    // drops its previous mDrawable before calling the virtual setter.
+    override fun setImageResource(resId: Int) {
+        beforeOrdinaryImageReplacement()
+        super.setImageResource(resId)
+    }
+
+    override fun setImageURI(uri: Uri?) {
+        beforeOrdinaryImageReplacement()
+        super.setImageURI(uri)
+    }
+
+    override fun setImageBitmap(bitmap: Bitmap?) {
+        beforeOrdinaryImageReplacement()
+        super.setImageBitmap(bitmap)
     }
 
     fun startAnimation() {
@@ -282,6 +383,7 @@ open class SVGAImageView @JvmOverloads constructor(
     }
 
     open fun clear() {
+        cancelXmlSource()
         stopAnimation(true)
         getSVGADrawable()?.cleared = true
         getSVGADrawable()?.clear()
@@ -316,11 +418,23 @@ open class SVGAImageView @JvmOverloads constructor(
         // ImageView callers can replace an active Drawable directly. End the old
         // traversal before dropping it; its streams must never follow the new image.
         val previous = this.drawable
+        if (drawable == null || previous !== drawable) cancelXmlSource()
         if (previous !== drawable && (previous is SVGADrawable || mAnimator != null)) {
             stopAnimation(false)
             (previous as? SVGADrawable)?.clear()
         }
-        super.setImageDrawable(drawable)
+        try {
+            super.setImageDrawable(drawable)
+        } finally {
+            // Only the privately decoded XML item is ours to release. A host
+            // may also replace the Drawable with another wrapping that same
+            // item; keep ownership while it is still installed.
+            val owned = installedXmlVideo
+            if (owned != null && getSVGADrawable()?.videoItem !== owned) {
+                installedXmlVideo = null
+                owned.clear()
+            }
+        }
     }
 
     open fun setVideoItem(videoItem: SVGAVideoEntity?) {
@@ -422,6 +536,11 @@ open class SVGAImageView @JvmOverloads constructor(
     }
 
     protected open fun handlesDetachPlayback(): Boolean = false
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        installXmlVideoIfAttached()
+    }
 
     override fun onDetachedFromWindow() {
         suspendViewAudio()

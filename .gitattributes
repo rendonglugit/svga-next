@@ -1,0 +1,2 @@
+# Generated unified diff preserves the leading context marker on empty lines.
+docs/upstream-changes.patch -whitespace

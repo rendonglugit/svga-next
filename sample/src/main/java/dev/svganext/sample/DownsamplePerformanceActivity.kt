@@ -15,13 +15,14 @@ import android.widget.*
 import dev.svganext.player.SVGAImageView
 import dev.svganext.player.SVGAParser
 import dev.svganext.player.SVGAVideoEntity
-import dev.svganext.sample.performance.BenchmarkGcHelper
+import dev.svganext.sample.performance.BenchmarkGcScope
 import dev.svganext.upstream.SVGAImageView as OfficialView
 import dev.svganext.upstream.SVGAParser as OfficialParser
 import dev.svganext.upstream.SVGAVideoEntity as OfficialVideo
 
 /** 专供 Android Studio Memory Profiler 验证大图小控件降采样 (Downsampling) 内存节约 */
 class DownsamplePerformanceActivity : Activity() {
+    private val gcScope = BenchmarkGcScope()
     private val LOG_TAG = "SVGA_PROFILER"
     private val handler = Handler(Looper.getMainLooper())
     private lateinit var svgaNextContainer: FrameLayout
@@ -71,7 +72,7 @@ class DownsamplePerformanceActivity : Activity() {
             textSize = 11f
             setOnClickListener {
                 Log.i(LOG_TAG, ">>> DOWNSAMPLE_FORCED_GC <<<")
-                BenchmarkGcHelper.forceGcAndStabilize {
+                gcScope.run {
                     Toast.makeText(this@DownsamplePerformanceActivity, SampleI18n.t("GC 完成，基准内存：${it.javaHeapBytes / 1048576} MiB", "GC complete · Java heap: ${it.javaHeapBytes / 1048576} MiB"), Toast.LENGTH_SHORT).show()
                 }
             }
@@ -217,6 +218,7 @@ class DownsamplePerformanceActivity : Activity() {
     }
 
     override fun onDestroy() {
+        gcScope.cancel()
         handler.removeCallbacksAndMessages(null)
         svgaNextPlayer?.let { player ->
             player.stopAnimation(false)
@@ -231,6 +233,11 @@ class DownsamplePerformanceActivity : Activity() {
         svgaNextPlayer = null
         officialPlayer = null
         super.onDestroy()
+    }
+
+    override fun onStop() {
+        gcScope.cancel()
+        super.onStop()
     }
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()

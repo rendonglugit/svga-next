@@ -49,7 +49,7 @@ class BenchmarkRunner internal constructor(
     private val reports = ArrayList<JSONObject>()
     private val closedEngines = HashSet<BenchmarkEngine>()
     private var currentEngineIndex = -1
-    private var assetSha256 = ""
+    private var assetSha256: String? = null
     private var engineOrder: List<BenchmarkEngine> = emptyList()
 
     fun run(config: BenchmarkConfig, svgaNextFirst: Boolean, progress: (String) -> Unit, completion: (Result<JSONObject>) -> Unit) {
@@ -77,7 +77,8 @@ class BenchmarkRunner internal constructor(
                 }
             }
             is BenchmarkSource.Network -> {
-                assetSha256 = "network-url:${source.url}"
+                // URLs can change between arms. Do not present the URL as a
+                // checksum or claim byte-identical input for a remote run.
                 prepareRun()
             }
         }
@@ -95,10 +96,9 @@ class BenchmarkRunner internal constructor(
         if (!active.get()) return
         currentEngineIndex = index
         if (index == engineOrder.size) { finish(); return }
-        engines.filterNot { it in closedEngines }.forEach {
-            it.clearCache()
-            it.clearDiskCache()
-        }
+        // The reported workloads are warmed decoder and entity-cache loads.
+        // Leave disk/OS caches intact; asynchronous disk deletion races decode.
+        engines.filterNot { it in closedEngines }.forEach { it.clearCache() }
         val engine = engineOrder[index]
         progress(SampleI18n.t("${engine.label} · 深度 GC 归一化", "${engine.label} · Normalizing memory with GC"))
         BenchmarkGcHelper.forceGcAndStabilize(background) { baseline ->
@@ -120,9 +120,14 @@ class BenchmarkRunner internal constructor(
                             render(engine, loaded) { rendering ->
                                 snapshot { after ->
                                     releasePlayback()
-                                    measureRepeated(engine) { repeated ->
+                                    measureRepeated(engine) { repeated, repeatBytes, counters ->
                                         reports.add(EngineMeasurements(engine.id, engine.label, fps, kernel.toList(), repeated,
-                                            rendering, estimate, engine.cachedBytes(), before, after, config.scenario).toJson().put("status", "complete"))
+                                            rendering, estimate, engine.cachedBytes(), before, after, config.scenario).toJson()
+                                            .put("repeat_decode_policy", "ORIGINAL")
+                                            .put("repeat_estimated_resource_bytes", JSONArray(repeatBytes))
+                                            .put("repeat_requests", counters?.requests ?: JSONObject.NULL)
+                                            .put("repeat_cache_hits", counters?.cacheHits ?: JSONObject.NULL)
+                                            .put("status", "complete"))
                                         handler.post { measureEngine(index + 1) }
                                     }
                                 }
@@ -135,17 +140,22 @@ class BenchmarkRunner internal constructor(
         }
     }
 
-    private fun measureRepeated(engine: BenchmarkEngine, done: (List<Double>) -> Unit) {
+    private fun measureRepeated(engine: BenchmarkEngine, done: (List<Double>, List<Long>, RepeatLoadCounters?) -> Unit) {
         progress(SampleI18n.t("${engine.label} · 重复加载预热", "${engine.label} · Warming up repeat loads"))
         engine.clearCache()
         load(engine, repeated = true) { warm, _ ->
             warm.close()
             val samples = ArrayList<Double>()
+            val estimates = ArrayList<Long>()
+            val before = engine.repeatCounters()
             progress(SampleI18n.t("${engine.label} · 重复加载 ${config.samples} 轮", "${engine.label} · Repeat loading ${config.samples} samples"))
             fun trial() {
                 load(engine, repeated = true) { value, millis ->
-                    samples.add(millis); value.close()
-                    if (samples.size < config.samples) handler.post(::trial) else done(samples.toList())
+                    samples.add(millis)
+                    estimates.add(value.estimatedBytes)
+                    value.close()
+                    if (samples.size < config.samples) handler.post(::trial)
+                    else done(samples.toList(), estimates.toList(), before?.let { engine.repeatCounters()?.since(it) })
                 }
             }
             handler.postDelayed(::trial, 100)
@@ -265,16 +275,20 @@ class BenchmarkRunner internal constructor(
             .put("device", JSONObject().put("model", Build.MODEL).put("manufacturer", Build.MANUFACTURER).put("sdk", Build.VERSION.SDK_INT))
             .put("debuggable", activity.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0)
             .put("svga_next_version", BuildConfig.VERSION_NAME).put("official_commit", "662d0dc11824e35a3f3fcd247f491efce2bf5ec5")
-            .put("asset", config.asset).put("asset_sha256", assetSha256)
+            .put("asset", config.asset).put("asset_sha256", assetSha256 ?: JSONObject.NULL)
+            .put("same_source_bytes_verified", assetSha256 != null)
+            .put("disk_cache_policy", "not reset; warmed workload")
             .put("scenario", config.scenario.name).put("scenario_label", config.scenario.label)
             .put("width_px", config.width).put("height_px", config.height)
             .put("warmup_per_workload", 1).put("samples", config.samples).put("playback_ms", config.playbackMillis)
             .put("engine_order", JSONArray(engineOrder.map { it.id })).put("engines", JSONArray(reports))
             .put("partial", reports.any { it.optString("status") != "complete" })
+            .put("repeat_decode_policy", "ORIGINAL")
+            .put("kernel_decode_policy", "scenario target size; power-of-two sampling")
             .put("audio_policy", "Both public shared SoundManagers initialized before measurement; volume zero; preparation remains measured")
             .put("definitions", JSONObject().put("kernel", "asset/URL decode to prepared main-thread callback; no parsed entity cache")
-                .put("repeat", "same source after one unmeasured load; SVGA-Next full-resolution runtime cache vs upstream parser vs upstream with full-resolution lease cache (same nominal 32 MiB; weight estimates differ)")
-                .put("draw_fps", "actual View.onDraw calls per second across active benchmark views; bounded by animation source FPS per view, not screen refresh")
+                .put("repeat", "All repeat-load arms use ORIGINAL resolution after one unmeasured load; requested source, resolution policy and sample count match. Remote source bytes are not verified. Next runtime cache vs upstream without entity cache vs upstream with lease cache (same nominal 32 MiB; weight estimates differ).")
+                .put("draw_fps", "actual View.onDraw calls per second across active benchmark views; other invalidations may draw the same animation frame more than once; not screen refresh or presented FPS")
                 .put("on_draw", "CPU recording time inside View.onDraw; excludes GPU/presentation")
                 .put("main_interval", "Choreographer callback intervals; not official FrameMetrics jank")
                 .put("resource_bytes", "bitmap allocation bytes plus retained encoded media; excludes object graph/native audio")

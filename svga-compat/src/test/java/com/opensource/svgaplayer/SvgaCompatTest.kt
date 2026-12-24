@@ -477,4 +477,61 @@ class SvgaCompatTest {
         }
     }
 
+    @Test
+    fun parserLookupKeepsDeliveryPinnedAcrossCacheRemovalAndTemporaryPinRetirement() {
+        val cache = SVGAActivitiesCache.instance
+        val rawKey = "deferred-pin-${UUID.randomUUID()}"
+        val entity = SVGAVideoEntity(testMovie(), File(context.cacheDir, rawKey))
+        cache.put(rawKey, entity)
+        val lookup = checkNotNull(cache.beginDelivery(CompatCacheKey(rawKey)))
+        assertSame(entity, lookup.entity)
+        cache.remove(rawKey)
+        assertFalse(entity.isReleased)
+        lookup.close()
+        assertFalse(entity.isReleased)
+        lookup.entity!!.finishDelivery(delivered = false)
+        assertTrue(entity.isReleased)
+    }
+
+    @Test
+    fun xmlOwnedCompatWrapperTransfersResourcesAndReleasesAfterResourceReplacement() {
+        val controller = Robolectric.buildActivity(android.app.Activity::class.java).setup()
+        val activity = controller.get()
+        val root = android.widget.FrameLayout(activity)
+        activity.setContentView(root)
+        SVGACache.onCreate(activity)
+        val url = "https://example.invalid/${UUID.randomUUID()}.svga"
+        val cached = SVGACache.buildSvgaFile(SVGACache.buildCacheKey(url))
+        val executor = ThreadPoolExecutor(1, 1, 0L, TimeUnit.MILLISECONDS, LinkedBlockingQueue())
+        SVGAParser.setThreadPoolExecutor(executor)
+        try {
+            DeflaterOutputStream(cached.outputStream()).use {
+                it.write(MovieEntity.ADAPTER.encode(testMovie()))
+            }
+            val attrs = Robolectric.buildAttributeSet()
+                .addAttribute(dev.svganext.player.R.attr.source, url)
+                .addAttribute(dev.svganext.player.R.attr.autoPlay, "false")
+                .build()
+            val xml = SVGAImageView(activity, attrs)
+            root.addView(xml, android.widget.FrameLayout.LayoutParams(100, 100))
+            controller.visible()
+            executor.submit {}.get(5, TimeUnit.SECONDS)
+            shadowOf(Looper.getMainLooper()).idle()
+            val loaded = (xml.drawable as dev.svganext.player.SVGADrawable).videoItem as SVGAVideoEntity
+            assertTrue(loaded.isBoundToActiveView)
+            assertFalse(loaded.isReleased)
+            xml.setImageResource(android.R.drawable.ic_menu_help)
+            assertFalse(loaded.isBoundToActiveView)
+            assertTrue(loaded.isReleased)
+            assertNotNull(xml.drawable)
+            xml.clear()
+        } finally {
+            controller.pause().stop().destroy()
+            executor.shutdownNow()
+            SVGAParser.setThreadPoolExecutor(Executors.newFixedThreadPool(4) as ThreadPoolExecutor)
+            cached.delete()
+            shadowOf(Looper.getMainLooper()).idle()
+        }
+    }
+
 }

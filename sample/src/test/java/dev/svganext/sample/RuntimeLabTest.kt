@@ -62,4 +62,30 @@ class RuntimeLabTest {
             SampleI18n.setChinese(context, previous)
         }
     }
+    @Test
+    @Config(shadows = [DemoLocalizationTest.ParserNoIO::class])
+    fun queuedPrefetchPromotionObservesExactKeyAndLeavesOtherTierQueued() {
+        val context = RuntimeEnvironment.getApplication()
+        val previous = SampleI18n.isZh
+        SampleI18n.setChinese(context, false)
+        val controller = Robolectric.buildActivity(RuntimeLabActivity::class.java).setup()
+        try {
+            val screen = controller.get()
+            fun nodes() = descendants(screen.findViewById<View>(android.R.id.content))
+            fun button(text: String) = nodes().filterIsInstance<Button>().single { it.text.toString() == text }
+            fun text() = nodes().filterIsInstance<TextView>().joinToString("\n") { it.text.toString() }
+            button("Promote a queued prefetch").performClick()
+            assertTrue(text().contains("Before promotion: queued=2; new decodes=0"))
+            assertTrue(text().contains("After promotion: queued=1; new decodes=1; joined=1; decode/prefetch rejections=0 / 0"))
+            assertTrue(text().contains("Observed exact-key promotion"))
+            button("Cancel and release this run").performClick()
+            shadowOf(Looper.getMainLooper()).idle()
+            assertTrue(text().contains("cancellations=3"))
+            assertFalse(text().contains("Promotion experiment complete"))
+        } finally {
+            controller.pause().stop().destroy()
+            shadowOf(Looper.getMainLooper()).idle()
+            SampleI18n.setChinese(context, previous)
+        }
+    }
 }

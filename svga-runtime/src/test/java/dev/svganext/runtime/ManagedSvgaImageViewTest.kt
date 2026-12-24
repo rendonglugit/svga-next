@@ -237,4 +237,46 @@ class ManagedSvgaImageViewTest {
         } finally { bitmap.recycle() }
     }
 
+    @Test fun resourceReplacementCancelsPendingManagedBindingAndPreventsLaterReattach() {
+        view.bind(loader, request)
+        view.setImageResource(android.R.drawable.ic_menu_help)
+        assertEquals(1, decoder.calls.single().cancelCount)
+        assertNotNull(view.drawable)
+        assertFalse(view.drawable is SVGADrawable)
+        val late = emptyVideo(view.context)
+        decoder.calls.single().succeed(late)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertTrue(late.isReleased)
+        assertFalse(view.drawable is SVGADrawable)
+        container.removeView(view)
+        container.addView(view)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(1, decoder.calls.size)
+    }
+
+    @Test fun bitmapReplacementDropsDisplayedLeaseBeforeAndroidRemovesDrawable() {
+        view.bind(loader, request)
+        val entity = emptyVideo(view.context)
+        decoder.calls.single().succeed(entity)
+        shadowOf(Looper.getMainLooper()).idle()
+        val drawable = view.drawable as SVGADrawable
+        loader.clearMemoryCache()
+        assertFalse(entity.isReleased)
+        val bitmap = android.graphics.Bitmap.createBitmap(16, 16, android.graphics.Bitmap.Config.ARGB_8888)
+        try {
+            view.setImageBitmap(bitmap)
+            assertTrue(drawable.cleared)
+            assertTrue(entity.isReleased)
+            assertEquals(0, loader.liveResourceStats().entityCount)
+            assertFalse(view.drawable is SVGADrawable)
+            container.removeView(view)
+            container.addView(view)
+            shadowOf(Looper.getMainLooper()).idle()
+            assertEquals(1, decoder.calls.size)
+        } finally {
+            view.clearRequest()
+            bitmap.recycle()
+        }
+    }
+
 }

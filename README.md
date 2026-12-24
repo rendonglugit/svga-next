@@ -14,10 +14,12 @@
 | Status | Version and scope |
 |---|---|
 | Maven Central | `0.1.4`, published P0 and existing capabilities; [release workflow](https://github.com/rendonglugit/svga-next/actions/runs/51612214048) |
-| Main / Demo | `0.1.5-SNAPSHOT`, P1/P2 and bilingual sample from source; no new Maven publication |
+| Main / Demo | `0.1.5-SNAPSHOT`, P1/P2, stability fixes and bilingual sample from source; release gated, no new Maven publication |
 | Validated source baseline | `e388ad5`: 182 passing tests / 169 audited source files; [Android CI / APK](https://github.com/rendonglugit/svga-next/actions/runs/51618981875) |
 | Real-device evidence | Historical `0.1.3`; no new P1/P2 device comparison |
 <!-- SYNC:STATUS:END -->
+
+**Release policy:** source changes remain SNAPSHOT until the [stability gate](docs/RELEASE-STABILITY.md) passes; emulator smoke and JVM tests do not certify physical GPU/audio behavior.
 
 ---
 
@@ -38,10 +40,13 @@ It uses an independent `dev.svganext.*` namespace so it can run side-by-side wit
 | Decode safety and sampling | Maven 0.1.4 | P0 canonical path containment, ZIP and decode admission limits, validated playback FILE publication and ORIGINAL / SMALL / MEDIUM opt-in sampling tiers. |
 | Canvas rendering and independent audio | Maven 0.1.4 | FloatArray(11) frame data, reusable full-size matte buffers, per-Drawable audio streams, forward cue crossing and static/off-screen audio suppression; not a new GPU renderer. |
 | Dynamic content and legacy migration | Maven 0.1.4 | Latest-request image replacement, inverse-transformed rectangular hit regions and legacy import/XML-preserving svga-compat; validate actual assets and API behavior. |
-| P1 renderer scratch reuse | main source | Reusable visible sprite slots and indexed matte lookup; avoid duplicate shape paths; per-sprite clip/scale and bounded exact dash cache. Full matte bounds retained. |
-| P2 foreground-first memory prefetch | main source | SvgaLoader.prefetch queues up to 16 distinct speculative keys per loader, foreground exact-key promotion/merging, no forced interruption of running decodes. |
+| P1 renderer scratch reuse | main source | Reusable sprite/matte slots; guarded custom draw clear/rebind and nested draw; fully published per-shape/clip Paths. Full matte bounds retained. |
+| P2 foreground-first memory prefetch | main source | Up to 16 distinct speculative keys per loader, exact-key foreground promotion/merging, no interruption of running decode; retirement outside loader lock. |
 | P2 viewport and local diagnostics | main source | Host-set viewportVisible, diagnostics counters and onFirstFrameDrawn CPU completion; not automatic viewport polling, GPU presentation or uploaded telemetry. |
 <!-- SYNC:FEATURES:END -->
+
+**Audio lifecycle:** initialize the shared pool before preparing audio assets. Global `SVGASoundManager.release()` is a teardown operation, not a pause: stop/clear views and release their cache owners first, then re-prepare assets after reinitializing.
+
 
 ## Real-Device Benchmark Highlights (Pixel 8 / API 37, v0.1.3)
 
@@ -211,10 +216,10 @@ The sample uses the local project modules directly. Debug APK is for exploring f
 | Demo (main) | What it exercises |
 |---|---|
 | Workbench ([`MainActivity`](https://github.com/rendonglugit/svga-next/blob/main/sample/src/main/java/dev/svganext/sample/MainActivity.kt)) | Source version indicator, persistent language switch, feature-first navigation. |
-| Next Runtime Lab ([`RuntimeLabActivity`](https://github.com/rendonglugit/svga-next/blob/main/sample/src/main/java/dev/svganext/sample/RuntimeLabActivity.kt)) | Actual 2/6 same-key cold/warm requests, prefetch then foreground lookup, tier estimates, viewport release/rebind and first CPU draw. Not a native frame-presentation benchmark. |
+| Next Runtime Lab ([`RuntimeLabActivity`](https://github.com/rendonglugit/svga-next/blob/main/sample/src/main/java/dev/svganext/sample/RuntimeLabActivity.kt)) | Actual cold/warm 2/6 same-key requests, sequential prefetch hit and queued foreground promotion, sampling estimates, viewport rebind and first CPU draw. Not GPU presentation. |
 | Dynamic content ([`DynamicDemoActivity`](https://github.com/rendonglugit/svga-next/blob/main/sample/src/main/java/dev/svganext/sample/DynamicDemoActivity.kt)) | Avatar, nickname, badge, layer visibility, rectangular hit regions and independent two-view dynamic instances. |
 | Legacy compatibility ([`CompatDemoActivity`](https://github.com/rendonglugit/svga-next/blob/main/sample/src/main/java/dev/svganext/sample/CompatDemoActivity.kt)) | Legacy APIs and Safe-Clear scenarios using the local compat module. |
-| Three-engine benchmark ([`PerformanceActivity`](https://github.com/rendonglugit/svga-next/blob/main/sample/src/main/java/dev/svganext/sample/PerformanceActivity.kt)) | Next / official / official + entity cache, JSON, CPU P95/P99. Current repeat-load no-cache arm uses scenario sampling while the cache arms use full resolution; do not claim equal-quality repeat-load speedups. |
+| Three-engine benchmark ([`PerformanceActivity`](https://github.com/rendonglugit/svga-next/blob/main/sample/src/main/java/dev/svganext/sample/PerformanceActivity.kt)) | Next / official / official + cache. All repeat-load arms use ORIGINAL; separate scenario-sampled kernel. JSON exports policy, estimated bytes and observed cache hits; CPU P95/P99, not GPU performance. |
 | 30-second list stress ([`ListPerformanceActivity`](https://github.com/rendonglugit/svga-next/blob/main/sample/src/main/java/dev/svganext/sample/ListPerformanceActivity.kt)) | Three engines, local mixed assets, ORIGINAL resolution, equal viewports; observe counters and collect FrameTimeline separately. |
 | Single-view profiler ([`NormalPerformanceActivity`](https://github.com/rendonglugit/svga-next/blob/main/sample/src/main/java/dev/svganext/sample/NormalPerformanceActivity.kt)) | Manual normal-size playback and onDraw observation; inspect with Android Studio or Perfetto. |
 | Fullscreen profiler ([`FullscreenPerformanceActivity`](https://github.com/rendonglugit/svga-next/blob/main/sample/src/main/java/dev/svganext/sample/FullscreenPerformanceActivity.kt)) | Fullscreen playback on the actual content area; local fixture default. |

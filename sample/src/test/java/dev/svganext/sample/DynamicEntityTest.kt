@@ -28,6 +28,37 @@ import java.util.concurrent.TimeUnit
 class DynamicEntityTest {
 
     @Test
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    fun shippedGiftFixtureHasActualNonTransparentMiddleFrame() {
+        val context = RuntimeEnvironment.getApplication()
+        val loader = dev.svganext.runtime.SvgaLoader(context)
+        var result: Result<dev.svganext.core.ResourceLease<SVGAVideoEntity>>? = null
+        val received = CountDownLatch(1)
+        val handle = loader.load(dev.svganext.runtime.SvgaRequest(dev.svganext.runtime.SvgaSource.Asset("dynamic_gift.svga"))) {
+            result = it
+            received.countDown()
+        }
+        try {
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
+            while (result == null && System.nanoTime() < deadline) {
+                shadowOf(Looper.getMainLooper()).idle()
+                if (received.await(10, TimeUnit.MILLISECONDS)) break
+            }
+            val lease = checkNotNull(result) { "No real fixture decode callback" }.getOrThrow()
+            lease.use {
+                val bitmap = Bitmap.createBitmap(160, 160, Bitmap.Config.ARGB_8888)
+                val drawable = SVGADrawable(lease.value)
+                try {
+                    drawable.drawFrame(Canvas(bitmap), lease.value.frames / 2, android.widget.ImageView.ScaleType.FIT_CENTER)
+                    val pixels = IntArray(160 * 160)
+                    bitmap.getPixels(pixels, 0, 160, 0, 0, 160, 160)
+                    assertTrue("Shipped fixture must produce visible pixels", pixels.any { Color.alpha(it) != 0 })
+                } finally { drawable.clear(); bitmap.recycle() }
+            }
+        } finally { handle.cancel(); loader.close() }
+    }
+
+    @Test
     fun dynamicGiftAssetLoadsAndReplacesAvatarAndNicknameCleanly() {
         val context = RuntimeEnvironment.getApplication()
         val inputStream = context.assets.open("dynamic_gift.svga")

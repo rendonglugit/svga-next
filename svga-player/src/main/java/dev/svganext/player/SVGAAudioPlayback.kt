@@ -6,8 +6,10 @@ import dev.svganext.player.entities.SVGAAudioEntity
 /** Per-drawable stream ownership. The cached entity owns only reusable sound samples. */
 internal class SVGAAudioPlayback(
     val videoItem: SVGAVideoEntity,
-    private val player: StreamPlayer = EntityStreamPlayer(videoItem)
+    player: StreamPlayer? = null
 ) {
+    private val player: StreamPlayer = player ?: EntityStreamPlayer(videoItem, this)
+    private var appliedVolumeVersion = Long.MIN_VALUE
     internal interface StreamPlayer {
         fun play(sampleId: Int): Int
         fun stop(streamId: Int)
@@ -104,37 +106,44 @@ internal class SVGAAudioPlayback(
     @Synchronized
     fun setVolume(volume: Float) = streams.values.forEach { player.setVolume(it, volume) }
 
-    private class EntityStreamPlayer(private val videoItem: SVGAVideoEntity) : StreamPlayer {
-        private fun isSharedPoolActive(): Boolean =
-            videoItem.usesSharedSoundPool && videoItem.soundPoolGeneration == SVGASoundManager.currentGeneration()
+    @Synchronized
+    fun setVolume(volume: Float, version: Long) {
+        if (version <= appliedVolumeVersion) return
+        appliedVolumeVersion = version
+        setVolume(volume)
+    }
 
+    private class EntityStreamPlayer(
+        private val videoItem: SVGAVideoEntity,
+        private val playback: SVGAAudioPlayback,
+    ) : StreamPlayer {
         override fun play(sampleId: Int): Int = if (videoItem.usesSharedSoundPool) {
-            if (isSharedPoolActive()) SVGASoundManager.play(sampleId) else 0
+            SVGASoundManager.play(sampleId, videoItem.soundPoolGeneration, playback)
         } else {
             videoItem.soundPool?.play(sampleId, 1f, 1f, 1, 0, 1f) ?: 0
         }
 
         override fun stop(streamId: Int) {
             if (videoItem.usesSharedSoundPool) {
-                if (isSharedPoolActive()) SVGASoundManager.stop(streamId)
+                SVGASoundManager.stop(streamId, videoItem.soundPoolGeneration)
             } else videoItem.soundPool?.stop(streamId)
         }
 
         override fun pause(streamId: Int) {
             if (videoItem.usesSharedSoundPool) {
-                if (isSharedPoolActive()) SVGASoundManager.pause(streamId)
+                SVGASoundManager.pause(streamId, videoItem.soundPoolGeneration)
             } else videoItem.soundPool?.pause(streamId)
         }
 
         override fun resume(streamId: Int) {
             if (videoItem.usesSharedSoundPool) {
-                if (isSharedPoolActive()) SVGASoundManager.resume(streamId)
+                SVGASoundManager.resume(streamId, videoItem.soundPoolGeneration)
             } else videoItem.soundPool?.resume(streamId)
         }
 
         override fun setVolume(streamId: Int, volume: Float) {
             if (videoItem.usesSharedSoundPool) {
-                if (isSharedPoolActive()) SVGASoundManager.setStreamVolume(streamId, volume)
+                SVGASoundManager.setStreamVolume(streamId, volume, videoItem.soundPoolGeneration)
             } else videoItem.soundPool?.setVolume(streamId, volume, volume)
         }
     }
