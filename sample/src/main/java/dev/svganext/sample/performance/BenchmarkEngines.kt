@@ -158,8 +158,14 @@ class OfficialBenchmarkEngine(private val context: Context, private val cacheRep
         }
     }
 
-    override fun repeatedLoad(config: BenchmarkConfig, callback: (Result<LoadedBenchmarkAnimation>) -> Unit): CancelHandle {
-        if (!cacheRepeats) return kernelLoad(config, callback)
+    override fun repeatedLoad(config: BenchmarkConfig, callback: (Result<LoadedBenchmarkAnimation>) -> Unit): CancelHandle =
+        if (!cacheRepeats) kernelLoad(config, callback) else loadCached(config, callback)
+
+    /** RecyclerView baseline: both engines decode ORIGINAL resolution. */
+    fun loadForScroll(config: BenchmarkConfig, callback: (Result<LoadedBenchmarkAnimation>) -> Unit): CancelHandle =
+        if (cacheRepeats) loadCached(config, callback) else load(config, sampleSize = false, callback)
+
+    private fun loadCached(config: BenchmarkConfig, callback: (Result<LoadedBenchmarkAnimation>) -> Unit): CancelHandle {
         val cancelled = AtomicBoolean(false)
         val cacheKey = config.source.key
         cache.acquire(cacheKey)?.let { lease ->

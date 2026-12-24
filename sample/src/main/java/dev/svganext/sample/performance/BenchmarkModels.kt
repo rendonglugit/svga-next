@@ -122,10 +122,13 @@ object BenchmarkStatistics {
         return if (sorted.size % 2 == 1) sorted[sorted.size / 2]
         else (sorted[sorted.size / 2 - 1] + sorted[sorted.size / 2]) / 2
     }
-    fun p95(values: List<Double>): Double? {
+    fun p95(values: List<Double>): Double? = percentile(values, 0.95)
+    fun p99(values: List<Double>): Double? = percentile(values, 0.99)
+
+    private fun percentile(values: List<Double>, fraction: Double): Double? {
         if (values.isEmpty()) return null
         require(values.all { it.isFinite() })
-        return values.sorted()[(ceil(values.size * 0.95).toInt() - 1).coerceAtLeast(0)]
+        return values.sorted()[(ceil(values.size * fraction).toInt() - 1).coerceAtLeast(0)]
     }
 }
 
@@ -147,7 +150,9 @@ data class RenderMeasurements(val draws: Int, val durationMillis: Double, val dr
     val drawFps: Double get() = if (durationMillis > 0) draws * 1000.0 / durationMillis else 0.0
     fun toJson() = JSONObject().put("draw_count", draws).put("duration_ms", durationMillis)
         .put("draw_fps", drawFps).put("on_draw_p95_ms", BenchmarkStatistics.p95(drawDurationsMs) ?: JSONObject.NULL)
+        .put("on_draw_p99_ms", BenchmarkStatistics.p99(drawDurationsMs) ?: JSONObject.NULL)
         .put("main_callback_interval_p95_ms", BenchmarkStatistics.p95(mainFrameIntervalsMs) ?: JSONObject.NULL)
+        .put("main_callback_interval_p99_ms", BenchmarkStatistics.p99(mainFrameIntervalsMs) ?: JSONObject.NULL)
         .put("on_draw_samples_ms", JSONArray(drawDurationsMs)).put("main_callback_intervals_ms", JSONArray(mainFrameIntervalsMs))
         .put("actual_view_sizes_px", JSONArray(viewSizesPx.map { JSONObject().put("width", it.first).put("height", it.second) }))
 }

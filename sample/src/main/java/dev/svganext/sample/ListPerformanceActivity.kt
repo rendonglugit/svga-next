@@ -3,6 +3,7 @@ package dev.svganext.sample
 
 import android.app.Activity
 import android.graphics.Color
+import android.graphics.Rect
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.os.Debug
@@ -20,21 +21,37 @@ import dev.svganext.runtime.SvgaLoader
 import dev.svganext.runtime.SvgaRequest
 import dev.svganext.runtime.SvgaSource
 import dev.svganext.sample.performance.BenchmarkGcHelper
-import dev.svganext.upstream.SVGAImageView as OfficialView
-import dev.svganext.upstream.SVGAParser as OfficialParser
-import dev.svganext.upstream.SVGAVideoEntity as OfficialVideo
-import java.net.URL
+import dev.svganext.sample.performance.BenchmarkConfig
+import dev.svganext.sample.performance.BenchmarkSource
+import dev.svganext.sample.performance.BenchmarkStatistics
+import dev.svganext.sample.performance.BenchmarkPlayback
+import dev.svganext.sample.performance.LoadedBenchmarkAnimation
+import dev.svganext.sample.performance.OfficialBenchmarkEngine
+import dev.svganext.sample.performance.DrawRecorder
+import dev.svganext.runtime.CancelHandle
 import java.util.Locale
 
 /** 专供 Android Studio Memory Profiler 监测列表快速滑动时的内存波动与 GC 频率 */
 class ListPerformanceActivity : Activity() {
     private val LOG_TAG = "SVGA_PROFILER"
-    private var isSvgaNext = true
+    private enum class Engine(val id: String, val label: String) {
+        NEXT("next", "SVGA-Next"), OFFICIAL("official", "官方原版"), OFFICIAL_CACHE("official-cache", "官方 + 缓存");
+        fun title() = when (this) { NEXT -> label; OFFICIAL -> SampleI18n.t(label, "Official"); OFFICIAL_CACHE -> SampleI18n.t(label, "Official + cache") }
+    }
+    private var engine = Engine.NEXT
+    private val isSvgaNext get() = engine == Engine.NEXT
+    private var officialEngine: OfficialBenchmarkEngine? = null
+    private val unusedDrawRecorder = DrawRecorder()
+    private val visibleRect = Rect()
+    private var loadSuccesses = 0
+    private var loadFailures = 0
+    private val firstDrawSamples = ArrayList<Double>(256)
     private val handler = Handler(Looper.getMainLooper())
     private lateinit var recyclerView: RecyclerView
     private lateinit var hudText: TextView
     private lateinit var btnSvgaNext: Button
     private lateinit var btnOfficial: Button
+    private lateinit var btnOfficialCache: Button
     private lateinit var btnMode: Button
     private var svgaNextLoader: SvgaLoader? = null
     private val TOTAL_ITEM_COUNT = 30
@@ -93,7 +110,7 @@ class ListPerformanceActivity : Activity() {
         val SINGLE_ITEMS = listOf(ALL_ITEMS.first())
     }
 
-    private var currentMode = AlternateMode.ALL_ALTERNATING
+    private var currentMode = AlternateMode.LOCAL_ALTERNATING
 
     private val currentItems: List<FeedAnimationItem>
         get() = when (currentMode) {
@@ -104,11 +121,16 @@ class ListPerformanceActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        SampleI18n.init(this)
         svgaNextLoader = SvgaLoader(this)
+        dev.svganext.player.SVGASoundManager.init()
+        dev.svganext.player.SVGASoundManager.setVolume(0f)
+        engine = Engine.entries.firstOrNull { it.id == intent.getStringExtra("benchmark_engine") } ?: Engine.NEXT
+        if (!isSvgaNext) officialEngine = OfficialBenchmarkEngine(this, engine == Engine.OFFICIAL_CACHE)
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.rgb(245, 247, 250))
+            setBackgroundColor(DemoUi.surface)
         }
 
         // 顶部控制条
@@ -117,9 +139,15 @@ class ListPerformanceActivity : Activity() {
             setPadding(dp(16), dp(16), dp(16), dp(10))
             setBackgroundColor(Color.WHITE)
         }
-        header.addView(TextView(this).apply { text = "列表场景 · 快速滑动与复用测试"; textSize = 20f; setTextColor(Color.rgb(24, 34, 52)) })
+        val titleRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        titleRow.addView(DemoUi.back(this), LinearLayout.LayoutParams(-2, dp(48)))
+        titleRow.addView(TextView(this).apply {
+            text = SampleI18n.t("列表压力测试", "List stress test"); textSize = 18f; setTextColor(DemoUi.ink)
+            setPadding(dp(8), 0, 0, 0)
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+        header.addView(titleRow)
         header.addView(TextView(this).apply {
-            text = "30 个 Item 快速滚动。在 Android Studio Memory Profiler 中观测多动效交替加载时的内存抖动与 GC 频率。"
+            text = SampleI18n.t("原图解码 · 等尺寸视口 · 静音音频准备", "Original decode · equal viewport · muted audio preparation")
             textSize = 12f
             setTextColor(Color.rgb(100, 110, 125))
         })
@@ -131,15 +159,20 @@ class ListPerformanceActivity : Activity() {
         btnSvgaNext = Button(this).apply {
             text = "SVGA-Next (缓存租借复用)"
             textSize = 11f
-            setOnClickListener { switchEngine(true) }
+            setOnClickListener { switchEngine(Engine.NEXT) }
         }
         btnOfficial = Button(this).apply {
             text = "官方 (无缓存各自分配)"
             textSize = 11f
-            setOnClickListener { switchEngine(false) }
+            setOnClickListener { switchEngine(Engine.OFFICIAL) }
         }
-        engineRow.addView(btnSvgaNext, LinearLayout.LayoutParams(0, dp(44), 1f))
-        engineRow.addView(btnOfficial, LinearLayout.LayoutParams(0, dp(44), 1f))
+        btnOfficialCache = Button(this).apply {
+            textSize = 11f
+            setOnClickListener { switchEngine(Engine.OFFICIAL_CACHE) }
+        }
+        engineRow.addView(btnSvgaNext, LinearLayout.LayoutParams(0, dp(48), 1f))
+        engineRow.addView(btnOfficial, LinearLayout.LayoutParams(0, dp(48), 1f))
+        engineRow.addView(btnOfficialCache, LinearLayout.LayoutParams(0, dp(48), 1f))
         header.addView(engineRow)
 
         // 模式切换行
@@ -151,7 +184,7 @@ class ListPerformanceActivity : Activity() {
 
         val btnRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         btnRow.addView(Button(this).apply {
-            text = "强制 GC"
+            text = SampleI18n.t("强制 GC", "Force GC")
             textSize = 11f
             setOnClickListener {
                 Log.i(LOG_TAG, ">>> LIST_FORCED_GC <<<")
@@ -161,7 +194,7 @@ class ListPerformanceActivity : Activity() {
             }
         }, LinearLayout.LayoutParams(0, dp(38), 1f))
         btnRow.addView(Button(this).apply {
-            text = "快速滑到底部 (Fling)"
+            text = SampleI18n.t("滑到底部", "Scroll bottom")
             textSize = 11f
             setOnClickListener {
                 Log.i(LOG_TAG, ">>> LIST_FAST_FLING_DOWN <<<")
@@ -169,16 +202,25 @@ class ListPerformanceActivity : Activity() {
             }
         }, LinearLayout.LayoutParams(0, dp(38), 1f))
         btnRow.addView(Button(this).apply {
-            text = "快速滑到顶部"
+            text = SampleI18n.t("滑到顶部", "Scroll top")
             textSize = 11f
             setOnClickListener {
                 Log.i(LOG_TAG, ">>> LIST_FAST_FLING_UP <<<")
                 recyclerView.smoothScrollToPosition(0)
             }
         }, LinearLayout.LayoutParams(0, dp(38), 1f))
+        btnRow.visibility = View.GONE
+        header.addView(Button(this).apply {
+            text = SampleI18n.t("高级控制 ▾", "Advanced controls ▾")
+            setOnClickListener {
+                val expanded = btnRow.visibility != View.VISIBLE
+                btnRow.visibility = if (expanded) View.VISIBLE else View.GONE
+                text = if (expanded) SampleI18n.t("收起高级控制 ▴", "Hide advanced ▴") else SampleI18n.t("高级控制 ▾", "Advanced controls ▾")
+            }
+        }, LinearLayout.LayoutParams(-1, dp(48)))
         header.addView(btnRow)
         stressButton = Button(this).apply {
-            text = "30 秒混合素材滚动压力测试"
+            text = SampleI18n.t("开始 30 秒混合素材测试", "Start 30s mixed-asset test")
             textSize = 11f
             setOnClickListener { if (stressRunning) stopStress() else startStress() }
         }
@@ -200,14 +242,20 @@ class ListPerformanceActivity : Activity() {
         recyclerView = RecyclerView(this).apply {
             layoutManager = LinearLayoutManager(this@ListPerformanceActivity)
             setHasFixedSize(true)
+            addOnScrollListener(object : RecyclerView.OnScrollListener() {
+                override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) = updateVisibleRows()
+            })
+            addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> updateVisibleRows() }
         }
         root.addView(recyclerView, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
 
+        DemoUi.polish(root)
         setContentView(root)
         updateButtonStyles()
         updateModeButtonText()
         startHudLoop()
         bindAdapter()
+        if (intent.getBooleanExtra("benchmark_stress", false)) recyclerView.post { if (!disposed) startStress() }
     }
 
     private fun toggleMode() {
@@ -224,34 +272,35 @@ class ListPerformanceActivity : Activity() {
     }
 
     private fun updateModeButtonText() {
-        btnMode.text = "🔄 ${currentMode.label} (点击切换)"
+        val modeName = when (currentMode) {
+            AlternateMode.ALL_ALTERNATING -> SampleI18n.t("4款素材（含网络）", "4 assets (includes network)")
+            AlternateMode.LOCAL_ALTERNATING -> SampleI18n.t("3款离线素材", "3 offline assets")
+            AlternateMode.SINGLE_HEARTBEAT -> SampleI18n.t("单一心跳素材", "Single heartbeat asset")
+        }
+        btnMode.text = SampleI18n.t("素材：", "Assets: ") + modeName
     }
 
-    private fun switchEngine(svgaNext: Boolean) {
+    private fun switchEngine(selected: Engine) {
         stopStress()
-        if (isSvgaNext == svgaNext) return
-        isSvgaNext = svgaNext
-        Log.i(LOG_TAG, ">>> LIST_SWITCH_ENGINE: ${if (isSvgaNext) "SVGA-Next" else "Official"} <<<")
-        Toast.makeText(this, "列表已切换为: ${if (isSvgaNext) "SVGA-Next" else "官方 SVGAPlayer"}", Toast.LENGTH_SHORT).show()
+        if (engine == selected) return
+        recyclerView.adapter = null
+        recyclerView.recycledViewPool.clear()
+        officialEngine?.close()
+        officialEngine = null
+        svgaNextLoader?.clearMemoryCache()
+        engine = selected
+        if (!isSvgaNext) officialEngine = OfficialBenchmarkEngine(this, engine == Engine.OFFICIAL_CACHE)
+        Log.i(LOG_TAG, "LIST_SWITCH_ENGINE engine=${engine.id}")
         updateButtonStyles()
         bindAdapter()
     }
 
     private fun updateButtonStyles() {
-        if (isSvgaNext) {
-            btnSvgaNext.text = "🟢 SVGA-Next (缓存复用)"
-            btnSvgaNext.setBackgroundColor(Color.rgb(46, 139, 87))
-            btnSvgaNext.setTextColor(Color.WHITE)
-            btnOfficial.text = "⚪ 官方 (独立分配)"
-            btnOfficial.setBackgroundColor(Color.rgb(230, 235, 242))
-            btnOfficial.setTextColor(Color.rgb(60, 70, 85))
-        } else {
-            btnSvgaNext.text = "⚪ SVGA-Next (缓存复用)"
-            btnSvgaNext.setBackgroundColor(Color.rgb(230, 235, 242))
-            btnSvgaNext.setTextColor(Color.rgb(60, 70, 85))
-            btnOfficial.text = "🔵 官方 (独立分配)"
-            btnOfficial.setBackgroundColor(Color.rgb(30, 144, 255))
-            btnOfficial.setTextColor(Color.WHITE)
+        for ((button, candidate) in listOf(btnSvgaNext to Engine.NEXT, btnOfficial to Engine.OFFICIAL, btnOfficialCache to Engine.OFFICIAL_CACHE)) {
+            val selected = candidate == engine
+            button.text = candidate.title()
+            DemoUi.styleButton(button, selected)
+            button.contentDescription = candidate.title() + if (selected) SampleI18n.t("，已选中", ", selected") else ""
         }
     }
 
@@ -264,14 +313,21 @@ class ListPerformanceActivity : Activity() {
     private fun startStress() {
         // Local assets avoid Internet variability. Rebind from both ends on a
         // fixed cadence for 30 seconds; use Perfetto for frame/presentation data.
+        if (stressRunning) return
         currentMode = AlternateMode.LOCAL_ALTERNATING
         updateModeButtonText()
-        bindAdapter()
+        recyclerView.adapter = null
+        svgaNextLoader?.clearMemoryCache()
+        officialEngine?.clearCache()
+        loadSuccesses = 0
+        loadFailures = 0
+        firstDrawSamples.clear()
         stressRunning = true
-        stressButton.text = "停止压力测试"
+        bindAdapter()
+        stressButton.text = SampleI18n.t("停止压力测试", "Stop stress test")
         val start = android.os.SystemClock.elapsedRealtime()
         var down = true
-        Log.i(LOG_TAG, "STRESS_START engine=${if (isSvgaNext) "next" else "official"} durationMs=30000")
+        Log.i(LOG_TAG, "STRESS_START engine=${engine.id} durationMs=30000 source=local_alternating decode=original")
         val task = object : Runnable {
             override fun run() {
                 if (!stressRunning || disposed) return
@@ -294,8 +350,9 @@ class ListPerformanceActivity : Activity() {
         if (!stressRunning) return
         stressRunning = false
         recyclerView.stopScroll()
-        stressButton.text = "30 秒混合素材滚动压力测试"
-        Log.i(LOG_TAG, "STRESS_END")
+        stressButton.text = SampleI18n.t("开始 30 秒混合素材测试", "Start 30s mixed-asset test")
+        val firstDraw = if (isSvgaNext) " firstDrawCpuSamples=${firstDrawSamples.size} firstDrawCpuP95Ms=${BenchmarkStatistics.p95(firstDrawSamples)} firstDrawCpuP99Ms=${BenchmarkStatistics.p99(firstDrawSamples)}" else ""
+        Log.i(LOG_TAG, "STRESS_END engine=${engine.id} ready=$loadSuccesses failed=$loadFailures$firstDraw")
     }
 
     private class ItemHolder(
@@ -304,9 +361,11 @@ class ListPerformanceActivity : Activity() {
         val titleView: TextView,
         val descView: TextView,
         val managedPlayer: ManagedSvgaImageView?,
-        val officialPlayer: OfficialView?,
-        var officialCancel: (() -> Unit)? = null,
-        var officialVideo: OfficialVideo? = null,
+        var officialItem: FeedAnimationItem? = null,
+        var officialCancel: CancelHandle? = null,
+        var officialAttempted: Boolean = false,
+        var officialAnimation: LoadedBenchmarkAnimation? = null,
+        var officialPlayback: BenchmarkPlayback? = null,
         var officialGeneration: Long = 0L
     ) : RecyclerView.ViewHolder(view)
 
@@ -336,10 +395,6 @@ class ListPerformanceActivity : Activity() {
                 ManagedSvgaImageView(parent.context).also { svgaContainer.addView(it, FrameLayout.LayoutParams(-1, -1)) }
             } else null
 
-            val officialPlayer = if (!isSvgaNext) {
-                OfficialView(parent.context).apply { loops = 0 }.also { svgaContainer.addView(it, FrameLayout.LayoutParams(-1, -1)) }
-            } else null
-
             val textColumn = LinearLayout(parent.context).apply {
                 orientation = LinearLayout.VERTICAL
                 setPadding(dp(12), 0, 0, 0)
@@ -350,7 +405,7 @@ class ListPerformanceActivity : Activity() {
             textColumn.addView(desc)
             itemView.addView(textColumn, LinearLayout.LayoutParams(-1, -2))
 
-            return ItemHolder(itemView, svgaContainer, title, desc, managedPlayer, officialPlayer)
+            return ItemHolder(itemView, svgaContainer, title, desc, managedPlayer)
         }
 
         override fun onBindViewHolder(holder: ItemHolder, position: Int) {
@@ -358,56 +413,121 @@ class ListPerformanceActivity : Activity() {
             val item = items[position % items.size]
             holder.titleView.text = "Item #${position + 1} · ${item.name}"
 
+            clearOfficial(holder)
+            holder.officialItem = null
             if (isSvgaNext) {
                 holder.descView.text = "SVGA-Next · ${item.desc}"
                 val loader = svgaNextLoader ?: return
                 val req = SvgaRequest(item.runtimeSource)
-                holder.managedPlayer?.bind(loader, req)
-            } else {
-                holder.descView.text = "官方 · ${item.desc}"
-                val player = holder.officialPlayer ?: return
-                clearOfficial(holder)
-                val parser = OfficialParser(this@ListPerformanceActivity)
-                parser.setFrameSize(dp(72), dp(72))
-                val generation = holder.officialGeneration
-                val completion = object : OfficialParser.ParseCompletion {
-                    override fun onComplete(videoItem: OfficialVideo) {
-                        runOnUiThread {
-                            if (holder.officialVideo === videoItem) return@runOnUiThread
-                            if (!disposed && holder.officialGeneration == generation &&
-                                holder.bindingAdapterPosition == position) {
-                                holder.officialVideo = videoItem
-                                player.setVideoItem(videoItem)
-                                player.startAnimation()
-                            } else videoItem.clear()
-                        }
+                holder.managedPlayer?.apply {
+                    onLoaded = { if (stressRunning) loadSuccesses++ }
+                    onFirstFrameDrawn = { _, millis ->
+                        if (stressRunning && firstDrawSamples.size < 4096) firstDrawSamples.add(millis)
                     }
-                    override fun onError() {}
+                    onLoadError = { if (stressRunning) loadFailures++; holder.descView.text = "加载失败 · ${it.javaClass.simpleName}" }
+                    viewportVisible = isVisibleHolder(holder)
+                    bind(loader, req)
                 }
-                if (item.isNetwork) {
-                    try {
-                        holder.officialCancel = parser.decodeFromURL(URL(item.pathOrUrl), completion)
-                    } catch (_: Exception) {}
-                } else {
-                    parser.decodeFromAssets(item.pathOrUrl, completion)
-                }
+            } else {
+                holder.descView.text = "${engine.title()} · ${item.desc}"
+                holder.officialItem = item
+                if (isVisibleHolder(holder)) loadOfficial(holder)
             }
+        }
+
+        override fun onViewAttachedToWindow(holder: ItemHolder) {
+            super.onViewAttachedToWindow(holder)
+            updateRowVisibility(holder)
+        }
+
+        override fun onViewDetachedFromWindow(holder: ItemHolder) {
+            holder.managedPlayer?.viewportVisible = false
+            clearOfficial(holder)
+            super.onViewDetachedFromWindow(holder)
         }
 
         override fun onViewRecycled(holder: ItemHolder) {
             holder.managedPlayer?.clearRequest()
+            holder.managedPlayer?.onLoaded = null
+            holder.managedPlayer?.onLoadError = null
+            holder.managedPlayer?.onFirstFrameDrawn = null
             clearOfficial(holder)
+            holder.officialItem = null
+            super.onViewRecycled(holder)
         }
+    }
+
+    private fun isVisibleHolder(holder: ItemHolder): Boolean =
+        holder.itemView.isAttachedToWindow && holder.itemView.isShown &&
+            holder.itemView.getGlobalVisibleRect(visibleRect) && !visibleRect.isEmpty
+
+    private fun updateVisibleRows() {
+        for (i in 0 until recyclerView.childCount) {
+            val holder = recyclerView.getChildViewHolder(recyclerView.getChildAt(i)) as? ItemHolder ?: continue
+            updateRowVisibility(holder)
+        }
+    }
+
+    private fun updateRowVisibility(holder: ItemHolder) {
+        val visible = isVisibleHolder(holder)
+        holder.managedPlayer?.viewportVisible = visible
+        if (holder.officialItem != null) {
+            if (visible) loadOfficial(holder)
+            else if (holder.officialAttempted) clearOfficial(holder)
+        }
+    }
+
+    private fun loadOfficial(holder: ItemHolder) {
+        val selected = officialEngine ?: return
+        val item = holder.officialItem ?: return
+        if (holder.officialAttempted) return
+        holder.officialAttempted = true
+        val generation = holder.officialGeneration
+        val source = if (item.isNetwork) BenchmarkSource.Network(item.pathOrUrl) else BenchmarkSource.Asset(item.pathOrUrl)
+        var received = false
+        val handle = selected.loadForScroll(BenchmarkConfig(source)) { result ->
+            received = true
+            if (generation != holder.officialGeneration || selected !== officialEngine || disposed) {
+                result.getOrNull()?.close()
+                return@loadForScroll
+            }
+            holder.officialCancel = null
+            if (!isVisibleHolder(holder)) {
+                holder.officialAttempted = false
+                result.getOrNull()?.close()
+                return@loadForScroll
+            }
+            result.fold(onSuccess = { animation ->
+                holder.officialAnimation = animation
+                try {
+                    val playback = animation.createPlayback(this, unusedDrawRecorder)
+                    holder.officialPlayback = playback
+                    holder.container.addView(playback.view, FrameLayout.LayoutParams(-1, -1))
+                    playback.start()
+                    if (stressRunning) loadSuccesses++
+                } catch (failure: Exception) {
+                    clearOfficial(holder)
+                    if (stressRunning) loadFailures++
+                    holder.descView.text = "播放失败 · ${failure.javaClass.simpleName}"
+                }
+            }, onFailure = {
+                if (stressRunning) loadFailures++
+                holder.descView.text = "加载失败 · ${it.javaClass.simpleName}"
+            })
+        }
+        if (!received) holder.officialCancel = handle
     }
 
     private fun clearOfficial(holder: ItemHolder) {
         holder.officialGeneration++
-        holder.officialCancel?.invoke()
+        holder.officialAttempted = false
+        holder.officialCancel?.cancel()
         holder.officialCancel = null
-        holder.officialPlayer?.stopAnimation(false)
-        holder.officialPlayer?.setImageDrawable(null)
-        holder.officialVideo?.clear()
-        holder.officialVideo = null
+        holder.officialPlayback?.close()
+        holder.officialPlayback?.let { holder.container.removeView(it.view) }
+        holder.officialPlayback = null
+        holder.officialAnimation?.close()
+        holder.officialAnimation = null
     }
 
     private fun startHudLoop() {
@@ -419,11 +539,15 @@ class ListPerformanceActivity : Activity() {
                 val cacheInfo = if (isSvgaNext) {
                     val s = svgaNextLoader?.stats()
                     val live = svgaNextLoader?.liveResourceStats()
-                    "缓存: ${s?.entryCount ?: 0} 个 / ${(s?.cachedBytes ?: 0) / 1024} KiB | 存活实体: ${live?.entityCount ?: 0} / ${(live?.estimatedBytes ?: 0) / 1024} KiB"
+                    val diag = svgaNextLoader?.diagnostics()
+                    "缓存: ${s?.entryCount ?: 0} 个 / ${(s?.cachedBytes ?: 0) / 1024} KiB | 存活实体: ${live?.entityCount ?: 0} / ${(live?.estimatedBytes ?: 0) / 1024} KiB\n" +
+                        "命中 ${diag?.cacheHits ?: 0} · 合并 ${diag?.coalescedRequests ?: 0} · 在途 ${diag?.activeFlights ?: 0} · 拒绝 ${diag?.rejectedDecodes ?: 0} · 取消 ${diag?.cancelledRequests ?: 0}"
+                } else if (engine == Engine.OFFICIAL_CACHE) {
+                    "官方实体缓存: ${(officialEngine?.cachedBytes() ?: 0L) / 1024} KiB"
                 } else {
-                    "无内存缓存，每个 View 独立持有 Bitmap"
+                    "无实体内存缓存"
                 }
-                val engineLabel = if (isSvgaNext) "SVGA-Next (共享租借)" else "官方 (无缓存)"
+                val engineLabel = engine.title()
                 hudText.text = "📊 当前: $engineLabel  |  模式: ${currentMode.shortDesc}\n$cacheInfo\n💾 Java堆: ${String.format(Locale.US, "%.1f", heapMiB)} MB  |  Native堆: ${String.format(Locale.US, "%.1f", nativeMiB)} MB"
                 if (stressRunning) Log.i(LOG_TAG, "STRESS_SAMPLE javaMiB=$heapMiB nativeMiB=$nativeMiB $cacheInfo")
                 handler.postDelayed(this, 500)
@@ -438,7 +562,9 @@ class ListPerformanceActivity : Activity() {
         recyclerView.adapter = null
         recyclerView.recycledViewPool.clear()
         handler.removeCallbacksAndMessages(null)
+        officialEngine?.close()
         svgaNextLoader?.close()
+        dev.svganext.player.SVGASoundManager.release()
         super.onDestroy()
     }
 

@@ -32,7 +32,7 @@
 上游代码结构及 API 改动应通过本项目测试和真实动画验证，不能假设“沿用官方”就自动正确。直接使用 player 的实体与 Drawable API 时，调用方负责实体生命周期；推荐通过 runtime 的 lease 和 ManagedSvgaImageView 接入。
 
 - Managed runtime can opt out of the upstream View’s immediate detach stop to retain the same playback until its queued ownership cleanup runs. Direct player views retain their original behavior.
-- `SVGAVideoSpriteFrameEntity` flattens the frame matrix, alpha and layout bounds into an unboxed `float[11]` array (`[a, c, tx, b, d, ty, alpha, x, y, width, height]`), eliminating thousands of `Matrix` and `SVGARect` heap allocations per animation while keeping zero-allocation playback in `SVGACanvasDrawer`.
+- `SVGAVideoSpriteFrameEntity` flattens the frame matrix, alpha and layout bounds into an unboxed `float[11]` array (`[a, c, tx, b, d, ty, alpha, x, y, width, height]`), eliminating thousands of `Matrix` and `SVGARect` heap allocations per animation while reducing playback allocations; rendering is not allocation-free.
 - Replaced the global `synchronized(fileLock)` with per-key `KeyedFileLocks` and implemented atomic cache staging via `publishCacheFile` (for `.svga` files) and temp-directory staging for `unzip()` to eliminate concurrency bottlenecks and corrupted disk caches.
 - Added pure disk prefetch (`prefetchToDisk`), in-flight download multiplexing, separated decode/network executors with idle core timeout, corrupt cache directory self-healing in `decodeFromCacheKey`, and configurable LRU disk cache trimming (`SVGACache.setMaxDiskCacheBytes`).
 - Removed size-bucketing from runtime `SvgaRequest` so shared views reuse a single full-resolution entity cleanly per source (keeping `SVGAParser.setFrameSize` on `svga-player`), and optimized `SVGACanvasDrawer` with lazy `matteSprites` allocation and reusable matrix values buffer for `dynamicIClickArea`.
@@ -45,3 +45,7 @@
 - View playback now crosses audio-cue boundaries on animator progress, with no background/static redraw audio, and independent stream ownership retained. Reverse View playback is muted; seek/range/repeat reset the traversal. Managed clear releases the binding and client lease; autoPlay=false shows a static frame.
 - Dynamic URL replacements invalidate older requests and share decode admission; click geometry is per-drawable in inverse-transformed image coordinates, cleared for hidden or disappeared slots. Off-screen frame inspections do not mutate live hit regions.
 - No renderer backend rewrite or new device performance claim. See [P0 reliability](P0-RELIABILITY.md).
+
+### P1 renderer follow-up (main, unreleased)
+
+- Reuse drawer-owned visible slots, static bitmap/matte lookup metadata and exact dash cache, avoid duplicate shape paths, and prepare per-sprite clip/scale once. Full-canvas matte buffers and saveLayer bounds retained; no backend/quality change. See [P1/P2](P1-P2.md).

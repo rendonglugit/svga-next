@@ -28,6 +28,8 @@ class CompatDemoActivity : Activity() {
     private lateinit var secondView: SVGAImageView
     private lateinit var statusText: TextView
     private var currentEntity: SVGAVideoEntity? = null
+    private var loadGeneration = 0L
+    private val entityActions = mutableListOf<Button>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -35,7 +37,7 @@ class CompatDemoActivity : Activity() {
 
         val scroll = ScrollView(this).apply {
             fitsSystemWindows = true
-            setBackgroundColor(Color.rgb(246, 247, 251))
+            setBackgroundColor(DemoUi.surface)
         }
 
         val column = LinearLayout(this).apply {
@@ -61,6 +63,7 @@ class CompatDemoActivity : Activity() {
                 recreate()
             }
         })
+        column.addView(DemoUi.back(this), LinearLayout.LayoutParams(-2, -2))
         column.addView(headerRow)
         column.addView(TextView(this).apply {
             text = SampleI18n.t(
@@ -82,8 +85,17 @@ class CompatDemoActivity : Activity() {
 
         val viewsLayout = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            addView(firstView, LinearLayout.LayoutParams(0, dp(180), 1f))
-            addView(secondView, LinearLayout.LayoutParams(0, dp(180), 1f))
+            fun pane(label: String, preview: SVGAImageView) = LinearLayout(this@CompatDemoActivity).apply {
+                orientation = LinearLayout.VERTICAL
+                background = DemoUi.card(this@CompatDemoActivity)
+                addView(TextView(this@CompatDemoActivity).apply {
+                    text = label; gravity = android.view.Gravity.CENTER; textSize = 13f
+                    setPadding(0, dp(8), 0, 0)
+                })
+                addView(preview, LinearLayout.LayoutParams(-1, dp(180)))
+            }
+            addView(pane("View 1", firstView), LinearLayout.LayoutParams(0, -2, 1f))
+            addView(pane("View 2", secondView), LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(8) })
         }
         column.addView(viewsLayout)
 
@@ -100,34 +112,39 @@ class CompatDemoActivity : Activity() {
             textSize = 13f
             setPadding(0, dp(10), 0, dp(10))
         }
+        DemoUi.status(statusText)
         column.addView(statusText)
+        column.addView(DemoUi.heading(this, SampleI18n.t("1. 选择素材", "1. Select an asset")))
 
-        fun action(label: String, run: () -> Unit) {
+        fun action(label: String, needsEntity: Boolean = true, run: () -> Unit) {
             column.addView(Button(this).apply {
                 text = label
+                isEnabled = !needsEntity
+                if (needsEntity) entityActions.add(this)
                 setOnClickListener { run() }
             })
         }
 
-        action(SampleI18n.t("加载并播放心跳 (heartbeat.svga)", "Load & Play Heartbeat (heartbeat.svga)")) {
+        action(SampleI18n.t("加载并播放心跳 (heartbeat.svga)", "Load & Play Heartbeat (heartbeat.svga)"), needsEntity = false) {
             loadAsset("heartbeat.svga")
         }
 
-        action(SampleI18n.t("加载并播放音频 (jojo_audio.svga)", "Load & Play Audio (jojo_audio.svga)")) {
+        action(SampleI18n.t("加载并播放音频 (jojo_audio.svga)", "Load & Play Audio (jojo_audio.svga)"), needsEntity = false) {
             loadAsset("jojo_audio.svga")
         }
 
-        action(SampleI18n.t("动态替换头像与昵称 (kingset.svga 官方)", "Dynamic Avatar & Nickname (kingset.svga)")) {
+        action(SampleI18n.t("动态替换头像与昵称 (kingset.svga 官方)", "Dynamic Avatar & Nickname (kingset.svga)"), needsEntity = false) {
             loadDynamicAsset("kingset.svga")
         }
 
+        column.addView(DemoUi.heading(this, SampleI18n.t("2. 验证兼容 API", "2. Exercise compatibility API")))
         action(SampleI18n.t("📸 抽帧单帧到普通 ImageView (drawFrame)", "📸 Extract Single Frame to ImageView (drawFrame)")) {
             val entity = currentEntity
             if (entity != null) {
                 val bmp = android.graphics.Bitmap.createBitmap(dp(120), dp(120), android.graphics.Bitmap.Config.ARGB_8888)
                 val canvas = android.graphics.Canvas(bmp)
                 val drawer = com.opensource.svgaplayer.drawer.SVGACanvasDrawer(entity)
-                drawer.drawFrame(canvas, 10)
+                drawer.drawFrame(canvas, 10.coerceAtMost((entity.frames - 1).coerceAtLeast(0)))
                 previewImageView.setImageBitmap(bmp)
                 previewImageView.visibility = android.view.View.VISIBLE
                 statusText.text = SampleI18n.t(
@@ -161,6 +178,7 @@ class CompatDemoActivity : Activity() {
             }
         }
 
+        column.addView(DemoUi.heading(this, SampleI18n.t("3. 验证所有权与释放", "3. Exercise ownership and release")))
         action(SampleI18n.t("⚠️ 模拟旧业务调用 videoItem.clear()", "⚠️ Simulate Legacy videoItem.clear()")) {
             val entity = currentEntity
             if (entity != null) {
@@ -198,9 +216,12 @@ class CompatDemoActivity : Activity() {
                 "状态：全部 View 已解绑，再次调用 clear()\n已真正释放底层资源 (isReleased=$released)",
                 "Status: All Views unbound; clear() released resources (isReleased=$released)"
             )
-            Toast.makeText(this, SampleI18n.t("资源已完全释放", "Resources released"), Toast.LENGTH_SHORT).show()
+            currentEntity = null
+            entityActions.forEach { it.isEnabled = false }
+            Toast.makeText(this, SampleI18n.t("释放操作完成", "Release operation complete"), Toast.LENGTH_SHORT).show()
         }
 
+        DemoUi.polish(column)
         setContentView(scroll)
 
         // 默认自动起播
@@ -208,10 +229,14 @@ class CompatDemoActivity : Activity() {
     }
 
     private fun loadAsset(assetName: String) {
+        val generation = ++loadGeneration
+        entityActions.forEach { it.isEnabled = false }
         statusText.text = "正在通过 SVGAParser.shareParser() 解析: $assetName..."
         SVGAParser.shareParser().decodeFromAssets(assetName, object : SVGAParser.ParseCompletion {
             override fun onComplete(videoItem: SVGAVideoEntity) {
+                if (generation != loadGeneration || isDestroyed) { videoItem.clear(); return }
                 currentEntity = videoItem
+                entityActions.forEach { it.isEnabled = true }
                 firstView.setVideoItem(videoItem)
                 firstView.startAnimation()
 
@@ -222,16 +247,22 @@ class CompatDemoActivity : Activity() {
             }
 
             override fun onError() {
+                if (generation != loadGeneration || isDestroyed) return
+                entityActions.forEach { it.isEnabled = currentEntity?.isReleased == false }
                 statusText.text = "状态：解析失败 $assetName"
             }
         })
     }
 
     private fun loadDynamicAsset(assetName: String) {
+        val generation = ++loadGeneration
+        entityActions.forEach { it.isEnabled = false }
         statusText.text = "正在加载动态内容动画: $assetName..."
         SVGAParser.shareParser().decodeFromAssets(assetName, object : SVGAParser.ParseCompletion {
             override fun onComplete(videoItem: SVGAVideoEntity) {
+                if (generation != loadGeneration || isDestroyed) { videoItem.clear(); return }
                 currentEntity = videoItem
+                entityActions.forEach { it.isEnabled = true }
 
                 val avatar1 = createAvatar("红", Color.rgb(255, 105, 180), dp(70))
                 val avatar2 = createAvatar("张", Color.rgb(30, 144, 255), dp(70))
@@ -280,6 +311,8 @@ class CompatDemoActivity : Activity() {
             }
 
             override fun onError() {
+                if (generation != loadGeneration || isDestroyed) return
+                entityActions.forEach { it.isEnabled = currentEntity?.isReleased == false }
                 statusText.text = "状态：动态解析失败"
             }
         })
@@ -305,6 +338,7 @@ class CompatDemoActivity : Activity() {
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
 
     override fun onDestroy() {
+        loadGeneration++
         firstView.stopAnimation()
         firstView.setVideoItem(null)
         secondView.stopAnimation()

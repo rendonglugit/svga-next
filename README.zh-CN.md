@@ -17,11 +17,12 @@
 
 ---
 
-> 0.1.4 包含 P0 稳定性修复与可选 SMALL/MEDIUM 采样档，实际可用性请查看 [Maven Central](https://central.sonatype.com/artifact/io.github.rendonglugit/svga-compat/0.1.4)。原始 0.1.3 基准记录保持不变。详见 [P0 修复及验收边界](docs/P0-RELIABILITY.md)。
+> 0.1.4 包含 P0 稳定性修复与可选 SMALL/MEDIUM 采样档，已正式发布到 [Maven Central](https://central.sonatype.com/artifact/io.github.rendonglugit/svga-compat/0.1.4)。原始 0.1.3 基准记录保持不变。详见 [P0 修复及验收边界](docs/P0-RELIABILITY.md)。
+> **main（0.1.5-SNAPSHOT）领先于 Maven 0.1.4：** P1 渲染热点复用、P2 可选前台优先/预取调度及本地诊断、Demo 工作台均为[尚未发布的源码改动](docs/P1-P2.md)，没有新增真机性能数据。
 
 播放内核基于 Apache-2.0 官方 `SVGAPlayer-Android`（`662d0dc`）深度重构；资源管理层独立实现共享引用租约（`ResourceLease`）、按字节计量的 LRU 缓存（`ByteSizedCache`）、并发请求合并（Request Coalescing）及 View 生命周期安全绑定（`ManagedSvgaImageView`）。
 
-这是独立命名空间版本（`0.1.4`），可与旧版 `com.opensource.svgaplayer` 并行接入，也可通过 `svga-compat` 实现**存量项目 0 行代码改动平替**。资源管理层不依赖任何外部应用的私有代码或组件。
+这是独立命名空间版本（`0.1.4`），可与旧版 `com.opensource.svgaplayer` 并行接入，也可通过 `svga-compat` 实现**存量项目 import/XML 不变的迁移**。正式上线前仍需使用业务素材验证回调、音频、动态替换和解码限额，API 兼容不等于所有行为逐像素等价。资源管理层不依赖任何外部应用的私有代码或组件。
 
 ## 从哪里开始读
 
@@ -76,8 +77,8 @@
 ```
 
 示例 APK 位于 `sample/build/outputs/apk/debug/sample-debug.apk`。包含：
-- **Profiler 专项实验室**：单 View 基准、1080×2400 全屏渲染、RecyclerView 30 条目交替滚动、64dp 小控件降采样对比。
-- **全自动双引擎对比报告**：同机对比官方 `662d0dc` 基线并支持 JSON 导出。
+- **Profiler 专项实验室（main）**：单 View、全屏、64dp 小控件，及三引擎 30 秒本地混合 RecyclerView 压测，统一原图解码与视口。
+- **三引擎对比报告**：Next、官方 `662d0dc`、官方+实体缓存，支持 JSON 导出、P95/P99 CPU 观测以及独立 [Perfetto 采集流程](docs/P1-P2.md)。
 - **动态元素替换演示（`DynamicDemoActivity`）**：动态头像、通过标准 `setDynamicImage` 承载长昵称自适应缩小与 SVIP 徽章、图层显隐（`setHidden`）、点击热区（`setClickArea`）与双 View 独立实例隔离。
 - **存量兼容模式演示（`CompatDemoActivity`）**：零代码迁移官方 API 与 Safe-Clear 验证。
 
@@ -87,7 +88,7 @@
 ./gradlew :svga-core:publishToMavenLocal :svga-player:publishToMavenLocal :svga-runtime:publishToMavenLocal :svga-compat:publishToMavenLocal
 ```
 
-在宿主应用的 `settings.gradle.kts` 或根 `build.gradle.kts` 中添加 `mavenLocal()` 后，按项目阶段选择依赖：
+正式版使用 `mavenCentral()`；仅源码开发时执行上述命令、配置 `mavenLocal()` 并使用 `0.1.5-SNAPSHOT` 版本，不覆盖线上 0.1.4。按项目阶段选择依赖：
 
 ```kotlin
 // 方式 A（新项目推荐）：完整现代化运行时（租约所有权、请求合并、字节 LRU 缓存与 ManagedSvgaImageView）
@@ -193,3 +194,7 @@ configurations.configureEach {
 ## 源码边界与验证
 
 官方基线固定为 `662d0dc11824e35a3f3fcd247f491efce2bf5ec5`，其原始 notices 保留在 [NOTICE](NOTICE) 和 [LICENSE](LICENSE)。新增 `svga-core`、`svga-runtime` 与 `svga-compat` 模块均采用 Apache-2.0 协议。验证结果见 [VALIDATION](docs/VALIDATION.md)，贡献方式见 [CONTRIBUTING](CONTRIBUTING.md)。
+
+### main 分支 P1/P2 新接口
+
+可选 `loader.prefetch()`、`view.viewportVisible`、本地 `loader.diagnostics()` 及性能验收边界见 [P1/P2](docs/P1-P2.md)，这些接口尚未进入 Maven 0.1.4。

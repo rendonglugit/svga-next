@@ -17,11 +17,12 @@
 
 ---
 
-> Release 0.1.4 includes P0 reliability hardening and optional SMALL/MEDIUM decode tiers. Check [Maven Central](https://central.sonatype.com/artifact/io.github.rendonglugit/svga-compat/0.1.4) for availability. The historical 0.1.3 benchmark results are unchanged. See [P0 validation and limits](docs/P0-RELIABILITY.md).
+> Release 0.1.4 includes P0 reliability hardening and optional SMALL/MEDIUM decode tiers. Available on [Maven Central](https://central.sonatype.com/artifact/io.github.rendonglugit/svga-compat/0.1.4). The historical 0.1.3 benchmark results are unchanged. See [P0 validation and limits](docs/P0-RELIABILITY.md).
+> **Main (0.1.5-SNAPSHOT) is ahead of Maven 0.1.4:** P1 renderer scratch reuse, P2 opt-in foreground/speculative scheduling and local diagnostics, and the redesigned sample workbench are [unreleased source changes](docs/P1-P2.md). No new device performance number is claimed.
 
 **SVGA-Next** is an independently maintained, modern Android SVGA playback and resource management library. Its rendering engine is refactored from the Apache-2.0 official `SVGAPlayer-Android` (`662d0dc`), while the resource management layer is built from scratch with explicit reference-counted ownership (`ResourceLease`), byte-sized LRU caching (`ByteSizedCache`), in-flight request coalescing, and lifecycle-aware view binding (`ManagedSvgaImageView`).
 
-It uses an independent `dev.svganext.*` namespace so it can run side-by-side with legacy `com.opensource.svgaplayer`, or act as a **zero-code-change drop-in replacement** via `svga-compat`.
+It uses an independent `dev.svganext.*` namespace so it can run side-by-side with legacy `com.opensource.svgaplayer`, or use `svga-compat` for import/XML-preserving migration. Validate business assets, callback/audio behavior and decode limits before production rollout; API compatibility is not a guarantee that every asset or behavior is identical.
 
 ## Why SVGA-Next?
 
@@ -67,13 +68,13 @@ Further reading: [Architecture](docs/ARCHITECTURE.md) · [Migration Guide](docs/
 
 ## Quick Start
 
-### 1. Publish Locally or Add Dependency
+### 1. Maven Central or local build
 
 ```sh
 ./gradlew :svga-core:publishToMavenLocal :svga-player:publishToMavenLocal :svga-runtime:publishToMavenLocal :svga-compat:publishToMavenLocal
 ```
 
-Add `mavenLocal()` to your `settings.gradle.kts` / root `build.gradle.kts`, then choose your integration mode:
+Use `mavenCentral()` for the published release. For a source build only, run the command above and use `mavenLocal()` with version `0.1.5-SNAPSHOT`; it does not overwrite 0.1.4. Choose your integration mode:
 
 ```kotlin
 // Option A (Recommended for new projects): Modern runtime with lease ownership & ManagedSvgaImageView
@@ -164,6 +165,8 @@ val cancelPrefetch = SVGAParser(context).prefetchToDisk(url) { result ->
 }
 ```
 
+**Main-branch only:** see [P1/P2 API and limits](docs/P1-P2.md) for opt-in `loader.prefetch()`, `view.viewportVisible`, and local `loader.diagnostics()`. These APIs are not in Maven 0.1.4.
+
 ### 5. Zero-Code-Change Migration (`svga-compat`)
 
 Replace the upstream dependency via Gradle dependency substitution without changing any Kotlin/Java imports or XML layouts:
@@ -191,8 +194,8 @@ Requires JDK 17+ and Android SDK 35:
 ```
 
 The sample APK (`sample/build/outputs/apk/debug/sample-debug.apk`) includes:
-- **Profiler Labs**: Normal single-view, fullscreen 1080×2400 throughput, RecyclerView alternating-source scrolling, and 64dp downsample comparison.
-- **Automated Benchmark Suite**: Side-by-side comparison against pinned upstream `662d0dc` with JSON export.
+- **Profiler Labs (main)**: Single-view, fullscreen, 64dp downsample and three-engine 30s local RecyclerView stress; original-resolution decode and identical viewport sizes for the list.
+- **Automated Benchmark Suite**: Next / pinned official `662d0dc` / official + entity cache, with JSON export, P95/P99 CPU observations and a separate API 31+ [Perfetto trace workflow](docs/P1-P2.md).
 - **Dynamic Entity Demo (`DynamicDemoActivity`)**: Dynamic avatar, auto-shrinking nickname + SVIP badge via `setDynamicImage`, layer visibility (`setHidden`), click hit-testing (`setClickArea`), and dual-view isolation.
 - **Compat Demo (`CompatDemoActivity`)**: Legacy `com.opensource.svgaplayer` API compatibility & Safe-Clear verification.
 

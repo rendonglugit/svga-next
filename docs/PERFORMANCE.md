@@ -9,7 +9,7 @@
 | 负载 | 相同条件 | SVGA-Next | 官方 |
 |---|---|---|---|
 | 播放内核解析 | 相同 asset、480×270 px、每项预热一次；从调用到主线程收到 prepared entity | 直接 SVGAParser，不经过实体缓存 | 直接官方 SVGAParser |
-| 重复加载 | 同一资源和尺寸，预热一次后重复调用 | SvgaLoader 的实体内存缓存 | 官方 Parser 重新解析，原源码没有实体内存缓存 |
+| 重复加载 | 同一资源和尺寸，预热一次后重复调用 | SvgaLoader 的实体内存缓存 | 官方 Parser 重新解析；官方+实体缓存作为第三组对照（无运行时的请求合并机制） |
 | 播放 | 每库单独播放，FIT_CENTER、相同视口，开始后等待 250 ms 再采样 3 秒 | 相同资源的 SVGA-Next View | 相同资源的官方 View |
 
 两个实现都通过其公开 API 初始化共享声音管理器，音量设为 0，仍计入音频准备工作。这个共同配置避免把声音管理使用方式的差异误认为图像解析性能差异。没有改变官方的音频加载/错误处理算法。
@@ -50,7 +50,7 @@ adb shell am start -S -W -n dev.svganext.sample/.PerformanceActivity \
 
 ## 性能复核后的测量协议（尚未生成新真机数据）
 
-- 测试页面增加「官方 + 实体缓存」对照：官方解析器不修改，只在重复加载中使用 32 MiB 的全分辨率缓存；三方比较可区分缓存收益和内核收益（权重定义不同，记录实际命中情况）。导出保留三方原始采样。
+- 测试页面增加「官方 + 实体缓存」对照：官方解析器不修改，重复加载和 main 列表缓存对照使用 32 MiB 的全分辨率缓存；三方比较可区分缓存收益和内核收益（权重定义不同，记录实际命中情况）。导出保留三方原始采样。
 - FULLSCREEN 在 Activity 内容区铺满实际 View，导出 `actual_view_sizes_px`。历史 0.1.3 的 FULLSCREEN 仅解析目标为屏幕大小，实际预览区 360dp。LIST 仅同实体六 View 共播，不能当作并发首次加载或滚动场景。
 - 新 cache_owned_bytes 是预算权重（Next 含帧/Shape 近似权重），不要与旧版位图/编码字节直接相减。estimated_resource_bytes 保留旧口径。
 - 发布版对照须固定源码 SHA、素材 SHA、设备、实际尺寸、音频配置，随机/交叉引擎顺序，先测单次/重复/并发解码，再测实际帧时。应使用 release/profileable APK 和 Perfetto FrameTimeline；本页 onDraw/主线程回调仍不等于 GPU 或 JankStats。
@@ -65,6 +65,8 @@ adb shell am start -S -W -n dev.svganext.sample/.PerformanceActivity   --ez benc
 adb shell am start -S -W -n dev.svganext.sample/.ListPerformanceActivity
 ```
 
-benchmark 是非 debuggable、shell profileable 的内部测试变体，仅用 debug 签名以便设备安装，不是正式发布。列表页「30 秒混合素材滚动压力测试」固定本地素材和滚动节奏；同一测试分别选择 Next 和官方，日志 `SVGA_PROFILER` 输出开始/结束和 500ms Java/Native 堆、Next 缓存与存活实体估算。真实帧时用 Perfetto 采集，不用 HUD 当 GPU 显存或 jank。为了避免安装签名冲突，应在测试设备或模拟器进行，不卸载用户生产应用。
+benchmark 是非 debuggable、shell profileable 的内部测试变体，仅用 debug 签名以便设备安装，不是正式发布。列表页「30 秒混合素材滚动压力测试」固定本地素材和滚动节奏；同一测试分别选择 Next、官方、官方+缓存（main），日志 `SVGA_PROFILER` 输出开始/结束和 500ms Java/Native 堆、Next 缓存与存活实体估算。真实帧时用 Perfetto 采集，不用 HUD 当 GPU 显存或 jank。为了避免安装签名冲突，应在测试设备或模拟器进行，不卸载用户生产应用。
 
 `SvgaRequest(source, SvgaDecodeTier.SMALL)` 可对小控件显式选择 128px 采样目标，MEDIUM 为 256px；默认 ORIGINAL 保持全分辨率与原缓存 key。新三档均需做实机画质、动态文字与内存对照，历史 0.1.3 数据不代表这些新档位。
+
+main 的 P1/P2 与 Demo 三方列表、原图解码、宿主视口控制、P95/P99 JSON 及可执行的 API 31+ Perfetto 采集入口见 [P1/P2](P1-P2.md)。没有新增设备数据，历史 JSON 不变。

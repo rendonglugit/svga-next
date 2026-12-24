@@ -60,3 +60,7 @@ View detach、临时 detach 或不可见时立即取消未交付请求；已显�
 普通可缓存请求共用 ByteSizedCache，兼容层交付前临时 pin，回调中绑定 View 或 `retain()` 获得显式 ResourceLease。需要异步保存尚未绑定的旧 API 实体时，必须在回调内 retain，并在结束时 close；直接 get() 仅即时访问，使用 acquire() 获得可跨线程/排队的 lease。大实体超过预算不进入缓存；没有活跃绑定的非缓存 raw 结果由调用方 clear。用户显式关闭 Safe-Clear 仍可能使其他持有者失效。自定义下载器、PlayCallback、needCache=false 单独解码以保留语义。
 
 兼容层内部实体缓存与合并请求按来源及实际请求采样宽高隔离，默认原图仍可用原 legacy key；公开 get/acquire 优先返回原图，缺少原图时回退最近访问的采样版本；remove 清理该来源全部采样版本。磁盘键不按采样拆分，仍共享同一原始文件。
+
+## main: P1/P2（未发布）
+
+每个 Drawer 按源 sprite 列表准备 O(sprite count) 元数据和可见 scratch slots；按帧更新可见性，不复制整个帧计划。matte slot 复用，向量 clip/scale/dash 复用精确参数；不改变全尺寸遮罩 compositing。前台 load 保持合并和租约契约，可选 memory prefetch 每 loader 限 16 个不同 queued flight、空闲时一次启动一个；前台可抢先启动 exact queued key，不抢占已经开始的解码。宿主显式 viewportVisible 控制 offscreen 所有权；本地 diagnostics 只计数和准备回调时间，不能当作实际首帧。见 [P1/P2](P1-P2.md)。

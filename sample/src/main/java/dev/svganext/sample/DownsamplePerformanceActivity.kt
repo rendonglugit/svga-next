@@ -36,18 +36,20 @@ class DownsamplePerformanceActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        SampleI18n.init(this)
         val body = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), dp(16), dp(16), dp(16))
-            setBackgroundColor(Color.rgb(245, 247, 250))
+            setBackgroundColor(DemoUi.surface)
         }
         val scroll = ScrollView(this).apply { isFillViewport = true; fitsSystemWindows = true; addView(body) }
 
+        body.addView(DemoUi.back(this), LinearLayout.LayoutParams(-2, -2))
         body.addView(TextView(this).apply { text = "大图小控件 · 降采样对比"; textSize = 22f; setTextColor(Color.rgb(24, 34, 52)) })
         body.addView(TextView(this).apply {
             text = "高分辨率素材渲染进 64×64 dp 小控件。在 Android Studio Heap Dump 中搜索 Bitmap 对比内存分配。"
             textSize = 12f
-            setTextColor(Color.rgb(100, 110, 125))
+            setTextColor(DemoUi.secondary)
         })
 
         // 操作按钮
@@ -113,9 +115,9 @@ class DownsamplePerformanceActivity : Activity() {
                     "2. 点击 Memory 区域进入内存分析界面。\n" +
                     "3. 点击「Capture Heap Dump」转储堆内存。\n" +
                     "4. 在类列表搜索「android.graphics.Bitmap」并按 Native Size 或 Alloc Size 排序。\n" +
-                    "5. 您将清晰看到：按 64dp 降采样后的小尺寸 Bitmap 与默认未约束尺寸的全分辨率 Bitmap 之间的内存差距（显式单次降采样可直接在 SVGAParser 上调用 setFrameSize；SvgaLoader / ManagedSvgaImageView 统一按 SvgaSource 共享单份全分辨率实体，避免多尺寸缓存碎片与音频池重复加载）。"
+                    "5. 您将清晰看到：按 64dp 降采样后的小尺寸 Bitmap 与默认未约束尺寸的全分辨率 Bitmap 之间的内存差距（显式单次降采样可直接在 SVGAParser 上调用 setFrameSize；SvgaLoader / ManagedSvgaImageView 默认共享原图，SMALL / MEDIUM 为可选固定采样档，不应为每个像素尺寸创建独立缓存）。"
             textSize = 11f
-            setTextColor(Color.rgb(100, 115, 130))
+            setTextColor(DemoUi.secondary)
             setPadding(dp(8), dp(8), dp(8), dp(8))
             val bg = GradientDrawable().apply {
                 setColor(Color.rgb(240, 243, 248))
@@ -124,6 +126,7 @@ class DownsamplePerformanceActivity : Activity() {
             background = bg
         })
 
+        DemoUi.polish(body)
         setContentView(scroll)
         startHudLoop()
         loadBoth()
@@ -142,6 +145,8 @@ class DownsamplePerformanceActivity : Activity() {
     }
 
     private fun loadBoth() {
+        svgaNextInfoText.text = "SVGA-Next · 正在加载…"
+        officialInfoText.text = "官方 · 正在加载…"
         svgaNextContainer.removeAllViews()
         officialContainer.removeAllViews()
         svgaNextPlayer?.stopAnimation(false); svgaNextPlayer = null
@@ -158,14 +163,15 @@ class DownsamplePerformanceActivity : Activity() {
         rParser.decodeFromAssets(assetName, object : SVGAParser.ParseCompletion {
             override fun onComplete(videoItem: SVGAVideoEntity) {
                 runOnUiThread {
+                    if (svgaNextPlayer !== rPlayer || isDestroyed) { videoItem.clear(); return@runOnUiThread }
                     rPlayer.setVideoItem(videoItem)
                     rPlayer.startAnimation()
                     val estKb = videoItem.estimatedMemoryBytes / 1024
                     svgaNextInfoText.text = "✅ 目标控件: 64×64 dp (${widgetSize}×${widgetSize} px)\n" +
-                            "💡 降采样内存估算: ${estKb} KB (已按控件尺寸减小采样率)"
+                            "位图及编码估算: ${estKb} KB (已按控件尺寸减小采样率)"
                 }
             }
-            override fun onError() {}
+            override fun onError() { runOnUiThread { if (svgaNextPlayer === rPlayer && !isDestroyed) svgaNextInfoText.text = "加载失败 · 请重新加载对比" } }
         })
 
         // 2. 官方 SVGAPlayer 默认加载（未调用 setFrameSize 时的全分辨率对比）
@@ -176,14 +182,15 @@ class DownsamplePerformanceActivity : Activity() {
         oParser.decodeFromAssets(assetName, object : OfficialParser.ParseCompletion {
             override fun onComplete(videoItem: OfficialVideo) {
                 runOnUiThread {
+                    if (officialPlayer !== oPlayer || isDestroyed) { videoItem.clear(); return@runOnUiThread }
                     oPlayer.setVideoItem(videoItem)
                     oPlayer.startAnimation()
                     val estKb = dev.svganext.upstream.UpstreamBenchmarkAccess.estimatedMemoryBytes(videoItem) / 1024
-                    officialInfoText.text = "⚠️ 目标控件: 64×64 dp (${widgetSize}×${widgetSize} px)\n" +
-                            "❌ 原始尺寸内存估算: ${estKb} KB (持有完整高分辨率 Bitmap)"
+                    officialInfoText.text = "目标控件: 64×64 dp (${widgetSize}×${widgetSize} px)\n" +
+                            "原始尺寸位图及编码估算: ${estKb} KB (持有完整高分辨率 Bitmap)"
                 }
             }
-            override fun onError() {}
+            override fun onError() { runOnUiThread { if (officialPlayer === oPlayer && !isDestroyed) officialInfoText.text = "加载失败 · 请重新加载对比" } }
         })
     }
 
@@ -202,8 +209,18 @@ class DownsamplePerformanceActivity : Activity() {
 
     override fun onDestroy() {
         handler.removeCallbacksAndMessages(null)
-        svgaNextPlayer?.stopAnimation(false)
-        officialPlayer?.stopAnimation(false)
+        svgaNextPlayer?.let { player ->
+            player.stopAnimation(false)
+            (player.drawable as? dev.svganext.player.SVGADrawable)?.videoItem?.clear()
+            player.setImageDrawable(null)
+        }
+        officialPlayer?.let { player ->
+            player.stopAnimation(false)
+            (player.drawable as? dev.svganext.upstream.SVGADrawable)?.videoItem?.clear()
+            player.setImageDrawable(null)
+        }
+        svgaNextPlayer = null
+        officialPlayer = null
         super.onDestroy()
     }
 

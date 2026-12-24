@@ -25,4 +25,5 @@ jobs:
           path: |
             **/build/outputs/aar/*.aar
             sample/build/outputs/apk/debug/*.apk
+            sample/build/outputs/apk/benchmark/*.apk
             **/build/reports/tests/**

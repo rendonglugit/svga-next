@@ -342,4 +342,98 @@ class SvgaLoaderTest {
         assertEquals(Long.MAX_VALUE, loader.stats().maxBytes)
         assertEquals(0L, loader.stats().cachedBytes)
     }
+    @Test fun foregroundPromotesMatchingQueuedPrefetchAndOtherSpeculationWaits() {
+        val main = shadowOf(Looper.getMainLooper())
+        val other = request.copy(source = SvgaSource.Asset("other.svga"))
+        var prepared = 0
+        loader.prefetch(request) { it.getOrThrow(); prepared++ }
+        loader.prefetch(other) { it.getOrThrow(); prepared++ }
+        assertTrue(decoder.calls.isEmpty())
+        assertEquals(2, loader.diagnostics().queuedPrefetchFlights)
+
+        loader.load(other) { leases.add(it.getOrThrow()) }
+        assertEquals(listOf(other), decoder.calls.map { it.request })
+        main.idle()
+        assertEquals(1, decoder.calls.size)
+        val video = emptyVideo(context)
+        decoder.calls.single().succeed(video)
+        main.idle()
+        assertEquals(1, prepared)
+        assertSame(video, leases.single().value)
+        assertEquals(listOf(other, request), decoder.calls.map { it.request })
+        assertEquals(1, loader.diagnostics().activeFlights)
+
+        // Once speculation is running, foreground can bypass the queue without
+        // tearing down prepared work or starting a duplicate exact-key flight.
+        loader.load(request) { leases.add(it.getOrThrow()) }
+        val third = request.copy(source = SvgaSource.Asset("third.svga"))
+        loader.load(third) { leases.add(it.getOrThrow()) }
+        assertEquals(listOf(other, request, third), decoder.calls.map { it.request })
+        decoder.calls[1].succeed(emptyVideo(context))
+        decoder.calls[2].succeed(emptyVideo(context))
+        main.idle()
+        assertEquals(2, prepared)
+        val diag = loader.diagnostics()
+        assertEquals(5L, diag.requests)
+        assertEquals(2L, diag.prefetchRequests)
+        assertEquals(2L, diag.coalescedRequests)
+        assertEquals(3L, diag.startedDecodes)
+        assertEquals(5L, diag.deliveredSuccesses)
+        assertEquals(0, diag.activeFlights)
+        assertEquals(0, diag.pendingCallbacks)
+        assertNotNull(diag.meanReadyLatencyMs)
+        assertNotNull(diag.maxReadyLatencyMs)
+    }
+
+    @Test fun prefetchQueueIsBoundedAndCancellationReleasesSlots() {
+        val main = shadowOf(Looper.getMainLooper())
+        var rejected: Throwable? = null
+        val handles = (0..15).map { number ->
+            loader.prefetch(request.copy(source = SvgaSource.Asset("queued-$number.svga"))) {
+                fail("Unexpected speculative callback")
+            }
+        }
+        loader.prefetch(request) { rejected = it.exceptionOrNull() }
+        assertEquals(16, loader.diagnostics().queuedPrefetchFlights)
+        assertEquals(1L, loader.diagnostics().rejectedPrefetchRequests)
+        handles.forEach { it.cancel() }
+        main.idle()
+        assertTrue(rejected is java.util.concurrent.RejectedExecutionException)
+        assertEquals(16L, loader.diagnostics().cancelledRequests)
+        assertTrue(decoder.calls.isEmpty())
+        assertEquals(0, loader.diagnostics().queuedPrefetchFlights)
+        loader.prefetch(request) { it.getOrThrow() }
+        main.idle()
+        assertEquals(1, decoder.calls.size)
+        val video = emptyVideo(context)
+        decoder.calls.single().succeed(video)
+        main.idle()
+        loader.load(request) { leases.add(it.getOrThrow()) }
+        main.idle()
+        assertSame(video, leases.single().value)
+        assertEquals(1L, loader.diagnostics().cacheHits)
+        assertEquals(1, decoder.calls.size)
+    }
+
+    @Test fun closeAndRejectedDecodeSuppressSpeculationAndKeepDiagnosticsAccurate() {
+        val main = shadowOf(Looper.getMainLooper())
+        val other = request.copy(source = SvgaSource.Asset("other.svga"))
+        var failure: Throwable? = null
+        loader.load(request) { failure = it.exceptionOrNull() }
+        loader.prefetch(other) { fail("No speculative delivery after close") }
+        decoder.calls.single().complete(Result.failure(SvgaDecodeException(request.source,
+            java.util.concurrent.RejectedExecutionException("test full decode queue"))))
+        main.idle()
+        assertTrue(failure is SvgaDecodeException)
+        assertEquals(1L, loader.diagnostics().rejectedDecodes)
+        assertEquals(1L, loader.diagnostics().deliveredFailures)
+        assertNull(loader.diagnostics().meanReadyLatencyMs)
+        loader.close()
+        val late = emptyVideo(context)
+        decoder.calls.last().succeed(late)
+        main.idle()
+        assertTrue(late.isReleased)
+        assertEquals(0, loader.diagnostics().activeFlights)
+    }
+
 }

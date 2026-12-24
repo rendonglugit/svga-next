@@ -28,6 +28,8 @@ class BenchmarkTests {
         assertEquals(0.003, BenchmarkStatistics.median(listOf(0.001, 0.003, 0.009))!!, 0.0)
         assertNull(BenchmarkStatistics.median(emptyList()))
         assertNull(BenchmarkStatistics.p95(emptyList()))
+        assertNull(BenchmarkStatistics.p99(emptyList()))
+        assertEquals(99.0, BenchmarkStatistics.p99((1..100).map(Int::toDouble))!!, 0.0)
     }
 
     @Test fun invalidSampleCountsAndAssetsAreRejected() {
@@ -57,6 +59,7 @@ class BenchmarkTests {
         assertEquals(10.0, render.drawFps, 0.0)
         assertEquals(10.0, render.toJson().getDouble("draw_fps"), 0.0)
         assertEquals(0.9, render.toJson().getDouble("on_draw_p95_ms"), 0.0)
+        assertEquals(0.9, render.toJson().getDouble("on_draw_p99_ms"), 0.0)
         val viewport = render.toJson().getJSONArray("actual_view_sizes_px").getJSONObject(0)
         assertEquals(720, viewport.getInt("width"))
         assertEquals(1600, viewport.getInt("height"))
@@ -135,6 +138,29 @@ class BenchmarkTests {
         assertEquals(4, dev.svganext.sample.ListPerformanceActivity.ALL_ITEMS.size)
         assertEquals(3, dev.svganext.sample.ListPerformanceActivity.LOCAL_ITEMS.size)
         assertEquals(1, dev.svganext.sample.ListPerformanceActivity.SINGLE_ITEMS.size)
+        controller.pause().stop().destroy()
+    }
+
+
+    @Test fun listEngineControlsExposeThreeComparatorsAndExplicitSelection() {
+        val ctx = org.robolectric.RuntimeEnvironment.getApplication()
+        val intent = android.content.Intent(ctx, dev.svganext.sample.ListPerformanceActivity::class.java)
+            .putExtra("benchmark_engine", "official-cache")
+        val controller = Robolectric.buildActivity(dev.svganext.sample.ListPerformanceActivity::class.java, intent).setup()
+        val activity = controller.get()
+        fun buttons(root: View): List<android.widget.Button> {
+            if (root is android.widget.Button) return listOf(root)
+            return if (root is android.view.ViewGroup) (0 until root.childCount).flatMap { buttons(root.getChildAt(it)) } else emptyList()
+        }
+        val all = buttons(activity.findViewById(android.R.id.content))
+        val selected = all.single { it.text == dev.svganext.sample.SampleI18n.t("官方 + 缓存", "Official + cache") }
+        val next = all.single { it.text == "SVGA-Next" }
+        val official = all.single { it.text == dev.svganext.sample.SampleI18n.t("官方原版", "Official") }
+        assertTrue(selected.isSelected)
+        assertFalse(official.isSelected)
+        next.performClick()
+        assertTrue(next.isSelected)
+        assertFalse(selected.isSelected)
         controller.pause().stop().destroy()
     }
 

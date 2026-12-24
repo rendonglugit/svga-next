@@ -136,6 +136,8 @@ class DynamicDemoActivity : Activity() {
     private var heartFireBitmap: Bitmap? = null
 
     // 文本配色预设
+    private var isDualMode = false
+    private lateinit var loadStatus: TextView
     private var currentTextColor = Color.rgb(255, 215, 0) // 奢华金
     private var currentScaleRatio = 1.0f
     private var currentGeneratedNicknameBitmap: Bitmap? = null
@@ -212,7 +214,7 @@ class DynamicDemoActivity : Activity() {
         val root = ScrollView(this).apply {
             isFillViewport = true
             fitsSystemWindows = true
-            setBackgroundColor(Color.rgb(245, 247, 250))
+            setBackgroundColor(DemoUi.surface)
         }
 
         val content = LinearLayout(this).apply {
@@ -239,7 +241,7 @@ class DynamicDemoActivity : Activity() {
                 "Auto-Shrink Nickname Image · Layer Visibility · Hit-Testing"
             )
             textSize = 12f
-            setTextColor(Color.rgb(100, 110, 125))
+            setTextColor(DemoUi.secondary)
             setPadding(0, dp(4), 0, dp(12))
         })
         headerRow.addView(titleCol, LinearLayout.LayoutParams(0, -2, 1f))
@@ -251,6 +253,7 @@ class DynamicDemoActivity : Activity() {
                 recreate()
             }
         })
+        content.addView(DemoUi.back(this), LinearLayout.LayoutParams(-2, -2))
         content.addView(headerRow)
 
         // ================= 1. 播放展示与交互区域 =================
@@ -270,8 +273,11 @@ class DynamicDemoActivity : Activity() {
             clearsAfterStop = false
             layoutParams = FrameLayout.LayoutParams(-1, -1, Gravity.CENTER)
             onLoaded = {
-                // 素材解码完成，立即基于真实底图渲染
+                loadStatus.text = SampleI18n.t("加载成功 · 可点击素材中的热区", "Loaded · tap hotspots in the animation")
                 applyTextUpdate(invalidate = true)
+            }
+            onLoadError = { error ->
+                loadStatus.text = SampleI18n.t("加载失败：", "Load failed: ") + (error.message ?: error.javaClass.simpleName)
             }
             setOnAnimKeyClickListener(object : SVGAClickAreaListener {
                 override fun onClick(key: String) {
@@ -299,6 +305,10 @@ class DynamicDemoActivity : Activity() {
         dualContainer.addView(dualView1)
         dualContainer.addView(dualView2)
         playerCard.addView(dualContainer)
+
+        loadStatus = TextView(this).apply { text = SampleI18n.t("等待加载素材", "Waiting for asset") }
+        DemoUi.status(loadStatus)
+        playerCard.addView(loadStatus)
 
         // HUD 信息状态栏
         hudStatus = TextView(this).apply {
@@ -329,7 +339,7 @@ class DynamicDemoActivity : Activity() {
                 override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
                     currentSource = SourceItem.values()[position]
                     updateControlsVisibilityForSource(currentSource)
-                    applyDynamicConfiguration()
+                    if (isDualMode) startDualModePlayback() else applyDynamicConfiguration()
                 }
                 override fun onNothingSelected(parent: AdapterView<*>?) {}
             }
@@ -339,7 +349,7 @@ class DynamicDemoActivity : Activity() {
         assetTip = TextView(this).apply {
             text = currentSource.tip
             textSize = 11f
-            setTextColor(Color.rgb(30, 120, 180))
+            setTextColor(DemoUi.accent)
             setPadding(dp(4), 0, dp(4), dp(8))
         }
         content.addView(assetTip)
@@ -355,7 +365,7 @@ class DynamicDemoActivity : Activity() {
                 "Image mode scales down long nicknames proportionally with crisp SVIP badges; native text uses a fixed size"
             )
             textSize = 11f
-            setTextColor(Color.rgb(120, 130, 145))
+            setTextColor(DemoUi.secondary)
             setPadding(0, 0, 0, dp(6))
         })
 
@@ -419,6 +429,7 @@ class DynamicDemoActivity : Activity() {
             setPadding(0, dp(8), 0, dp(4))
         })
         val lengthRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val lengthRow2 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         fun makeChipBtn(label: String, sampleText: String) = Button(this).apply {
             text = label
             textSize = 10f
@@ -428,9 +439,10 @@ class DynamicDemoActivity : Activity() {
         }
         lengthRow.addView(makeChipBtn("🐣 短: 小明", "小明"), LinearLayout.LayoutParams(0, -2, 1f))
         lengthRow.addView(makeChipBtn("🚀 准: 爱吃汉堡的小明", "爱吃汉堡的小明"), LinearLayout.LayoutParams(0, -2, 1f))
-        lengthRow.addView(makeChipBtn("👑 尊: 尊贵国王小明 🚀", "👑 尊贵国王小明 🚀"), LinearLayout.LayoutParams(0, -2, 1f))
-        lengthRow.addView(makeChipBtn("🌟 极: 超级至尊汉堡王 🍔", "全宇宙超级无敌至尊黑金大帝爱吃大汉堡 🍔✨"), LinearLayout.LayoutParams(0, -2, 1.2f))
+        lengthRow2.addView(makeChipBtn("👑 尊: 尊贵国王小明 🚀", "👑 尊贵国王小明 🚀"), LinearLayout.LayoutParams(0, -2, 1f))
+        lengthRow2.addView(makeChipBtn("🌟 极: 超级至尊汉堡王 🍔", "全宇宙超级无敌至尊黑金大帝爱吃大汉堡 🍔✨"), LinearLayout.LayoutParams(0, -2, 1.2f))
         sectionNickname.addView(lengthRow)
+        sectionNickname.addView(lengthRow2)
 
         // 实时输入框
         editNickname = EditText(this).apply {
@@ -478,7 +490,7 @@ class DynamicDemoActivity : Activity() {
                 "Supports Center or Left alignment inside the subtitle slot:"
             )
             textSize = 11f
-            setTextColor(Color.rgb(120, 130, 145))
+            setTextColor(DemoUi.secondary)
             setPadding(0, 0, 0, dp(4))
         })
 
@@ -525,7 +537,7 @@ class DynamicDemoActivity : Activity() {
                 "Replaces target layer bitmap at runtime via setDynamicImage(bitmap, forKey)"
             )
             textSize = 11f
-            setTextColor(Color.rgb(120, 130, 145))
+            setTextColor(DemoUi.secondary)
             setPadding(0, 0, 0, dp(6))
         })
 
@@ -575,7 +587,7 @@ class DynamicDemoActivity : Activity() {
         sectionHeartbeat.addView(TextView(this).apply {
             text = "点击下方预设图标，将跳动中心图层无闪烁替换为其他业务图标："
             textSize = 11f
-            setTextColor(Color.rgb(120, 130, 145))
+            setTextColor(DemoUi.secondary)
             setPadding(0, 0, 0, dp(6))
         })
         val heartRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
@@ -611,7 +623,7 @@ class DynamicDemoActivity : Activity() {
                 "Toggle visibility of specific sprite keys in real time:"
             )
             textSize = 11f
-            setTextColor(Color.rgb(120, 130, 145))
+            setTextColor(DemoUi.secondary)
             setPadding(0, 0, 0, dp(4))
         })
 
@@ -643,39 +655,32 @@ class DynamicDemoActivity : Activity() {
         content.addView(sectionLayers)
 
         // ================= 8. 双 View 独立独占实例演示 =================
-        content.addView(makeSectionTitle(SampleI18n.t("👥 6. 双 View 独立独占实例对比", "👥 6. Dual-View Isolation Demo")))
-        content.addView(TextView(this).apply {
-            text = SampleI18n.t(
-                "验证：多个 View 共享同一个底层解码实体，各自绑定专属的 SVGADynamicEntity，互不干扰",
-                "Two Views share one decoded SVGAVideoEntity while binding independent SVGADynamicEntity instances"
-            )
-            textSize = 11f
-            setTextColor(Color.rgb(120, 130, 145))
-            setPadding(0, 0, 0, dp(6))
-        })
 
-        var isDualMode = false
+
         val btnToggleDual = Button(this).apply {
-            text = SampleI18n.t("🔀 开启双 View 并排独立对比模式", "🔀 Enable Dual-View Isolation Mode")
+            text = SampleI18n.t("双 View 隔离对比", "Compare two independent views")
             setOnClickListener {
                 isDualMode = !isDualMode
                 if (isDualMode) {
-                    text = SampleI18n.t("⏹️ 返回单 View 交互模式", "⏹️ Back to Single-View Mode")
+                    text = SampleI18n.t("返回单 View 编辑", "Back to single-view editing")
                     singleContainer.visibility = View.GONE
                     dualContainer.visibility = View.VISIBLE
+                    updateControlsVisibilityForSource(currentSource)
                     startDualModePlayback()
                 } else {
-                    text = SampleI18n.t("🔀 开启双 View 并排独立对比模式", "🔀 Enable Dual-View Isolation Mode")
+                    text = SampleI18n.t("双 View 隔离对比", "Compare two independent views")
                     dualContainer.visibility = View.GONE
                     singleContainer.visibility = View.VISIBLE
                     dualView1.clearRequest()
                     dualView2.clearRequest()
+                    updateControlsVisibilityForSource(currentSource)
                     applyDynamicConfiguration()
                 }
             }
         }
-        content.addView(btnToggleDual)
+        content.addView(btnToggleDual, content.indexOfChild(assetTip) + 1)
 
+        DemoUi.polish(content)
         setContentView(root)
 
         // 初始化控件可见性与文字标签
@@ -689,6 +694,10 @@ class DynamicDemoActivity : Activity() {
 
     private fun updateControlsVisibilityForSource(src: SourceItem) {
         assetTip.text = src.tip
+        if (isDualMode) {
+            listOf(sectionNickname, sectionAvatar, sectionMessage, sectionLayers, sectionHeartbeat).forEach { it.visibility = View.GONE }
+            return
+        }
         if (::checkLayer1.isInitialized) {
             checkLayer1.isChecked = false
             checkLayer2.isChecked = false
@@ -786,7 +795,7 @@ class DynamicDemoActivity : Activity() {
             SvgaRequest(SvgaSource.Asset(src.assetName))
         }
 
-        hudStatus.text = "正在加载素材并绑定动态属性: ${src.displayName}..."
+        loadStatus.text = SampleI18n.t("正在加载素材：", "Loading: ") + src.displayName
         singleView.bind(loader, request, dynamicEntity)
         updateHud()
     }
@@ -934,10 +943,32 @@ class DynamicDemoActivity : Activity() {
             }
         }
 
+        if (src == SourceItem.HEARTBEAT) {
+            // No nickname slots in this template. Compare independent heart replacements.
+            dynamic1.clearDynamicObjects()
+            dynamic2.clearDynamicObjects()
+            heartThumbBitmap?.let { dynamic1.setDynamicImage(it, "heart") }
+            heartFireBitmap?.let { dynamic2.setDynamicImage(it, "heart") }
+        }
+        var loaded = 0
+        loadStatus.text = SampleI18n.t("正在加载双 View…", "Loading both views…")
+        val onLoaded: (SvgaRequest) -> Unit = {
+            loaded++
+            if (loaded == 2) loadStatus.text = SampleI18n.t("两个 View 已加载", "Both views loaded")
+        }
+        val onError: (Throwable) -> Unit = { error ->
+            loadStatus.text = SampleI18n.t("双 View 加载失败：", "Dual-view load failed: ") + (error.message ?: error.javaClass.simpleName)
+        }
+        dualView1.onLoaded = onLoaded
+        dualView2.onLoaded = onLoaded
+        dualView1.onLoadError = onError
+        dualView2.onLoadError = onError
         dualView1.bind(loader, request, dynamic1)
         dualView2.bind(loader, request, dynamic2)
         hudStatus.text = "状态：双 View 正在播放 ${src.name}，各自持有独立动态实体"
-        hudScale.text = "双 View 独立渲染：View1 仙女小红 (正常) | View2 极客老张 (超长自适应缩小)"
+        hudScale.text = if (src == SourceItem.HEARTBEAT)
+            SampleI18n.t("View 1：点赞 · View 2：火焰", "View 1: Like · View 2: Fire")
+        else SampleI18n.t("View 1：短昵称 · View 2：超长昵称", "View 1: Short nickname · View 2: Long nickname")
     }
 
     private fun onKeyClicked(key: String) {
@@ -1040,7 +1071,7 @@ class DynamicDemoActivity : Activity() {
     private fun makeSectionTitle(title: String) = TextView(this).apply {
         text = title
         textSize = 14f
-        setTextColor(Color.rgb(24, 101, 166))
+        setTextColor(DemoUi.accent)
         setTypeface(typeface, Typeface.BOLD)
         setPadding(0, dp(12), 0, dp(6))
     }

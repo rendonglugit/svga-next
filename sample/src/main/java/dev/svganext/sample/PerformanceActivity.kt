@@ -32,6 +32,7 @@ class PerformanceActivity : Activity() {
     private lateinit var scenarioSpinner: Spinner
     private lateinit var roundsSpinner: Spinner
     private lateinit var customUrlEdit: EditText
+    private lateinit var refreshPreviewButton: Button
     private lateinit var gcButton: Button
     private lateinit var start: Button
     private lateinit var stop: Button
@@ -56,13 +57,15 @@ class PerformanceActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        SampleI18n.init(this)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(12), dp(16), dp(16)) }
-        val scroll = ScrollView(this).apply { isFillViewport = true; fitsSystemWindows = true; setBackgroundColor(Color.rgb(245, 247, 250)); addView(body) }
+        val scroll = ScrollView(this).apply { isFillViewport = true; fitsSystemWindows = true; setBackgroundColor(DemoUi.surface); addView(body) }
 
+        body.addView(DemoUi.back(this), LinearLayout.LayoutParams(-2, -2))
         body.addView(text("性能对比与基准", 25f, Color.rgb(24, 34, 52)))
         body.addView(text("SVGA-Next  ·  官方 SVGAPlayer", 15f))
-        body.addView(text("支持网络拉取 / 本地、4 大业务维度与深度 GC 归一化对比。", 12f))
+        body.addView(text("相同素材、相同场景，分开比较解析、缓存与播放成本。", 12f))
 
         // 导航提示 Banner
         val tipBanner = LinearLayout(this).apply {
@@ -120,10 +123,17 @@ class PerformanceActivity : Activity() {
             textSize = 12f
         }
         body.addView(customUrlEdit, LinearLayout.LayoutParams(-1, -2))
+        refreshPreviewButton = Button(this).apply {
+            text = "预览网络素材"
+            visibility = View.GONE
+            setOnClickListener { showLivePreview(currentPreviewEngine) }
+        }
+        body.addView(refreshPreviewButton)
 
         sourceSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
             override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
                 customUrlEdit.visibility = if (position >= sources.size) View.VISIBLE else View.GONE
+                refreshPreviewButton.visibility = customUrlEdit.visibility
                 if (!running) {
                     showLivePreview(currentPreviewEngine)
                 }
@@ -137,10 +147,14 @@ class PerformanceActivity : Activity() {
         start = Button(this).apply { text = "开始对比"; setOnClickListener { begin() } }
         stop = Button(this).apply { text = "停止"; isEnabled = false; setOnClickListener { cancel() } }
         export = Button(this).apply { text = "导出 JSON"; isEnabled = false; setOnClickListener { export() } }
-        listOf(gcButton, start, stop, export).forEach { buttons.addView(it, LinearLayout.LayoutParams(0, dp(44), 1f)) }
+        listOf(start, stop).forEach { buttons.addView(it, LinearLayout.LayoutParams(0, -2, 1f)) }
         body.addView(buttons)
+        val reportActions = LinearLayout(this)
+        listOf(gcButton, export).forEach { reportActions.addView(it, LinearLayout.LayoutParams(0, -2, 1f)) }
+        body.addView(reportActions)
 
-        status = text("初始化中：正在执行页面进入 GC 归一化…", 13f, Color.rgb(24, 101, 166))
+        status = text("初始化中：正在执行页面进入 GC 归一化…", 13f, DemoUi.accent)
+        DemoUi.status(status)
         body.addView(status)
 
         conditions = text("480 × 270 px · 预热 1 轮 · 每库播放 3 秒 · 官方基线 662d0dc", 11f)
@@ -184,7 +198,7 @@ class PerformanceActivity : Activity() {
         previewHeaderBar.addView(previewOfficialBtn)
         previewCard.addView(previewHeaderBar)
 
-        previewStatus = text("正在加载初始动画预览…", 11f, Color.rgb(100, 115, 130))
+        previewStatus = text("正在加载初始动画预览…", 11f, DemoUi.secondary)
         previewCard.addView(previewStatus)
 
         preview = FrameLayout(this).apply {
@@ -198,8 +212,14 @@ class PerformanceActivity : Activity() {
         previewCard.addView(preview, LinearLayout.LayoutParams(-1, dp(200)).apply { topMargin = dp(6) })
 
         // 指标表格
+        body.addView(DemoUi.heading(this, "基准实测结果"))
+        body.addView(text("— 表示未测量，不代表 0。缓存、CPU 记录耗时与进程内存快照不可等同 GPU 或实际峰值。", 13f, DemoUi.secondary))
         val table = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(8), 0, 0) }
-        body.addView(table)
+        // Keep all 3 engines readable on a narrow phone and with larger font sizes.
+        val resultScroll = android.widget.HorizontalScrollView(this).apply { isFillViewport = true }
+        table.minimumWidth = dp(560)
+        resultScroll.addView(table, android.widget.FrameLayout.LayoutParams(-2, -2))
+        body.addView(resultScroll)
         table.addView(metricRow("指标", "SVGA-Next", "官方", "官方+缓存", header = true))
         listOf(
             "parse" to "内核/网络解析中位 / P95 ms", "repeat" to "重复加载中位 / P95 ms",
@@ -215,10 +235,12 @@ class PerformanceActivity : Activity() {
         body.addView(text("测试说明：\n1. 普通页面：标准分辨率单 View 渲染对比。\n2. 全屏：内容区实际画布，导出实际 View 尺寸。\n3. 六 View：同一已解析实体共播（不代表滚动重绑或并发解码）。\n4. 大图小控件：64×64 dp 小控件测试降采样能力与 Bitmap 内存节约。\n测试启动前与各引擎开始前均自动执行深度 GC 归一化。测试期间视窗实时展示实测画面，测试完成后持续回放当前动画。", 11f))
         if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) body.addView(text("当前为调试构建。结果用于本场景对比，不代表发布版或所有设备。", 11f))
 
+        DemoUi.polish(body)
+        DemoUi.styleButton(start, true)
         setContentView(scroll)
 
         val prior = File(folder, "latest.json")
-        if (prior.isFile) runCatching { JSONObject(prior.readText()) }.getOrNull()?.let { showReport(it, previous = true) }
+        if (prior.isFile) runCatching { showReport(JSONObject(prior.readText()), previous = true) }.onFailure { report = null }
 
         updatePreviewButtons()
         updatePreviewContainerHeight()
@@ -234,19 +256,15 @@ class PerformanceActivity : Activity() {
 
     private fun updatePreviewButtons() {
         if (currentPreviewEngine == "svga-next" || currentPreviewEngine == "readable") {
-            previewSvgaNextBtn.text = "🟢 SVGA-Next"
-            previewSvgaNextBtn.setBackgroundColor(Color.rgb(46, 139, 87))
-            previewSvgaNextBtn.setTextColor(Color.WHITE)
-            previewOfficialBtn.text = "⚪ 官方"
-            previewOfficialBtn.setBackgroundColor(Color.rgb(230, 235, 242))
-            previewOfficialBtn.setTextColor(Color.rgb(60, 70, 85))
+            previewSvgaNextBtn.text = "SVGA-Next ✓"
+            DemoUi.styleButton(previewSvgaNextBtn, true)
+            previewOfficialBtn.text = "官方"
+            DemoUi.styleButton(previewOfficialBtn)
         } else {
-            previewSvgaNextBtn.text = "⚪ SVGA-Next"
-            previewSvgaNextBtn.setBackgroundColor(Color.rgb(230, 235, 242))
-            previewSvgaNextBtn.setTextColor(Color.rgb(60, 70, 85))
-            previewOfficialBtn.text = "🔵 官方"
-            previewOfficialBtn.setBackgroundColor(Color.rgb(30, 144, 255))
-            previewOfficialBtn.setTextColor(Color.WHITE)
+            previewSvgaNextBtn.text = "SVGA-Next"
+            DemoUi.styleButton(previewSvgaNextBtn)
+            previewOfficialBtn.text = "官方 ✓"
+            DemoUi.styleButton(previewOfficialBtn, true, DemoUi.officialSelected)
         }
     }
 
@@ -262,16 +280,13 @@ class PerformanceActivity : Activity() {
         preview.requestLayout()
     }
 
-    private fun getSelectedSource(): BenchmarkSource {
-        return if (sourceSpinner.selectedItemPosition < sources.size) {
-            sources[sourceSpinner.selectedItemPosition]
+    private fun getSelectedSource(): BenchmarkSource? {
+        val index = sourceSpinner.selectedItemPosition
+        return if (index in sources.indices) {
+            sources[index]
         } else {
             val url = customUrlEdit.text.toString().trim()
-            if (url.startsWith("http://") || url.startsWith("https://")) {
-                BenchmarkSource.Network(url, "自定义 · $url")
-            } else {
-                sources[0]
-            }
+            if (DemoUi.isHttpUrl(url)) BenchmarkSource.Network(url, "自定义 · $url") else null
         }
     }
 
@@ -279,7 +294,10 @@ class PerformanceActivity : Activity() {
         if (running) return
         stopCurrentPreview()
         preview.removeAllViews()
-        val currentSource = getSelectedSource()
+        val currentSource = getSelectedSource() ?: run {
+            previewStatus.text = "请输入有效的网络地址，再点击预览"
+            return
+        }
         val dm = resources.displayMetrics
         val selectedScenario = scenarios[scenarioSpinner.selectedItemPosition]
         val (w, h) = when (selectedScenario) {
@@ -290,7 +308,7 @@ class PerformanceActivity : Activity() {
         }
 
         if (engineId == "svga-next" || engineId == "readable") {
-            previewStatus.text = "【当前视窗】SVGA-Next 持续流畅播放中"
+            previewStatus.text = "SVGA-Next · 正在加载预览…"
             val player = SVGAImageView(this).apply {
                 scaleType = ImageView.ScaleType.FIT_CENTER
                 loops = 0
@@ -308,17 +326,17 @@ class PerformanceActivity : Activity() {
                             player.setVideoItem(videoItem)
                             player.startAnimation()
                             previewStatus.text = "【SVGA-Next 正在播放】FPS: ${videoItem.FPS} · ${videoItem.videoSize.width.toInt()}×${videoItem.videoSize.height.toInt()}"
-                        }
+                        } else videoItem.clear()
                     }
                 }
-                override fun onError() { runOnUiThread { previewStatus.text = "SVGA-Next 动画加载失败" } }
+                override fun onError() { runOnUiThread { if (activePreviewPlayer === player) previewStatus.text = "SVGA-Next 加载失败 · 请检查地址后重试" } }
             }
             when (currentSource) {
                 is BenchmarkSource.Asset -> parser.decodeFromAssets(currentSource.path, callback)
                 is BenchmarkSource.Network -> parser.decodeFromURL(URL(currentSource.url), callback)
             }
         } else {
-            previewStatus.text = "【当前视窗】官方 SVGAPlayer 持续流畅播放中"
+            previewStatus.text = "官方 SVGAPlayer · 正在加载预览…"
             val player = dev.svganext.upstream.SVGAImageView(this).apply {
                 scaleType = ImageView.ScaleType.FIT_CENTER
                 loops = 0
@@ -336,10 +354,10 @@ class PerformanceActivity : Activity() {
                             player.setVideoItem(videoItem)
                             player.startAnimation()
                             previewStatus.text = "【官方 SVGAPlayer 正在播放】FPS: ${videoItem.FPS} · ${videoItem.videoSize.width.toInt()}×${videoItem.videoSize.height.toInt()}"
-                        }
+                        } else videoItem.clear()
                     }
                 }
-                override fun onError() { runOnUiThread { previewStatus.text = "官方 SVGAPlayer 动画加载失败" } }
+                override fun onError() { runOnUiThread { if (activePreviewPlayer === player) previewStatus.text = "官方加载失败 · 请检查地址后重试" } }
             }
             when (currentSource) {
                 is BenchmarkSource.Asset -> parser.decodeFromAssets(currentSource.path, callback)
@@ -402,22 +420,15 @@ class PerformanceActivity : Activity() {
         val enabled = if (Build.VERSION.SDK_INT >= 26) ValueAnimator.areAnimatorsEnabled()
                       else Settings.Global.getFloat(contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) > 0
         if (!enabled) { status.text = "系统已禁用动画，启用后才能比较播放性能"; return }
+        val selectedScenario = scenarios[scenarioSpinner.selectedItemPosition]
+        val selectedSource = getSelectedSource() ?: run {
+            status.text = "请输入有效的 http:// 或 https:// 网络地址"
+            return
+        }
         stopCurrentPreview()
         preview.removeAllViews()
         report = null
         cells.values.flatten().forEach { it.text = "—" }
-
-        val selectedScenario = scenarios[scenarioSpinner.selectedItemPosition]
-        val selectedSource = if (sourceSpinner.selectedItemPosition < sources.size) {
-            sources[sourceSpinner.selectedItemPosition]
-        } else {
-            val url = customUrlEdit.text.toString().trim()
-            if (!url.startsWith("http://") && !url.startsWith("https://")) {
-                status.text = "请输入有效的 http:// 或 https:// 网络地址"
-                return
-            }
-            BenchmarkSource.Network(url, "自定义 · $url")
-        }
 
         val dm = resources.displayMetrics
         val (w, h, previewHeightDp) = when (selectedScenario) {
@@ -517,6 +528,7 @@ class PerformanceActivity : Activity() {
         export.isEnabled = !value && report != null
         scenarioSpinner.isEnabled = !value; sourceSpinner.isEnabled = !value; roundsSpinner.isEnabled = !value
         customUrlEdit.isEnabled = !value
+        refreshPreviewButton.isEnabled = !value
         previewSvgaNextBtn.isEnabled = !value; previewOfficialBtn.isEnabled = !value
     }
 
@@ -557,9 +569,10 @@ class PerformanceActivity : Activity() {
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
     private fun text(value: String, size: Float, color: Int = Color.rgb(65, 75, 90)) = TextView(this).apply { text = value; textSize = size; setTextColor(color); setPadding(0, dp(3), 0, dp(3)) }
     private fun metricRow(label: String, left: String, right: String, control: String, header: Boolean = false) = LinearLayout(this).apply {
-        if (header) setBackgroundColor(Color.rgb(225, 234, 245))
+        setBackgroundColor(if (header) Color.rgb(226, 236, 235) else Color.WHITE)
+        setPadding(dp(8), dp(6), dp(8), dp(6))
         listOf(label, left, right, control).forEachIndexed { index, value ->
-            addView(text(value, if (header) 13f else 12f).apply { if (index > 0) gravity = Gravity.CENTER }, LinearLayout.LayoutParams(0, -2, if (index == 0) 1.5f else 1f))
+            addView(text(value, if (header) 13f else 12f).apply { if (header) setTypeface(typeface, android.graphics.Typeface.BOLD); if (index > 0) gravity = Gravity.CENTER }, LinearLayout.LayoutParams(0, -2, if (index == 0) 1.5f else 1f))
         }
     }
 }

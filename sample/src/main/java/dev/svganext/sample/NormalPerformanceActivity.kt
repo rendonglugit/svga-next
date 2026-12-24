@@ -52,15 +52,17 @@ class NormalPerformanceActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        SampleI18n.init(this)
         val body = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), dp(16), dp(16), dp(16))
-            setBackgroundColor(Color.rgb(245, 247, 250))
+            setBackgroundColor(DemoUi.surface)
         }
         val scroll = ScrollView(this).apply { isFillViewport = true; fitsSystemWindows = true; addView(body) }
 
+        body.addView(DemoUi.back(this), LinearLayout.LayoutParams(-2, -2))
         body.addView(TextView(this).apply { text = "普通页面 · Profiler 专区"; textSize = 22f; setTextColor(Color.rgb(24, 34, 52)) })
-        body.addView(TextView(this).apply { text = "单 View 纯净隔离，支持 Profiler 抓取 CPU Trace 与 Dump Heap"; textSize = 12f; setTextColor(Color.rgb(100, 110, 125)) })
+        body.addView(TextView(this).apply { text = "单 View 纯净隔离，支持 Profiler 抓取 CPU Trace 与 Dump Heap"; textSize = 12f; setTextColor(DemoUi.secondary) })
 
         // 引擎单选卡片
         val engineCard = LinearLayout(this).apply {
@@ -89,6 +91,7 @@ class NormalPerformanceActivity : Activity() {
                 override fun onNothingSelected(parent: AdapterView<*>?) {}
             }
         }
+        body.addView(DemoUi.heading(this, "播放素材与操作"))
         body.addView(sourceSpinner, LinearLayout.LayoutParams(-1, dp(44)))
 
         // 操作控制流按钮
@@ -98,13 +101,16 @@ class NormalPerformanceActivity : Activity() {
             textSize = 11f
             setOnClickListener { action() }
         }
-        ctrlRow.addView(makeBtn("1. 强制 GC") { triggerGc() }, LinearLayout.LayoutParams(0, dp(42), 1f))
-        ctrlRow.addView(makeBtn("2. 重新加载") { reloadAnimation() }, LinearLayout.LayoutParams(0, dp(42), 1f))
-        ctrlRow.addView(makeBtn("3. 暂停/播放") { togglePlay() }, LinearLayout.LayoutParams(0, dp(42), 1f))
-        ctrlRow.addView(makeBtn("4. 释放销毁") { releaseView() }, LinearLayout.LayoutParams(0, dp(42), 1f))
+        ctrlRow.addView(makeBtn("重新加载") { reloadAnimation() }, LinearLayout.LayoutParams(0, -2, 1f))
+        ctrlRow.addView(makeBtn("暂停 / 播放") { togglePlay() }, LinearLayout.LayoutParams(0, -2, 1f))
         body.addView(ctrlRow)
+        val debugRow = LinearLayout(this)
+        debugRow.addView(makeBtn("强制 GC") { triggerGc() }, LinearLayout.LayoutParams(0, -2, 1f))
+        debugRow.addView(makeBtn("释放资源") { releaseView() }, LinearLayout.LayoutParams(0, -2, 1f))
+        body.addView(debugRow)
 
-        statusText = TextView(this).apply { text = "状态：准备就绪"; textSize = 12f; setTextColor(Color.rgb(24, 101, 166)); setPadding(0, dp(6), 0, dp(4)) }
+        statusText = TextView(this).apply { text = "状态：准备就绪"; textSize = 12f; setTextColor(DemoUi.accent); setPadding(0, dp(6), 0, dp(4)) }
+        DemoUi.status(statusText)
         body.addView(statusText)
 
         // HUD 信息条
@@ -130,6 +136,7 @@ class NormalPerformanceActivity : Activity() {
         }
         body.addView(container, LinearLayout.LayoutParams(-1, dp(260)))
 
+        DemoUi.polish(body)
         setContentView(scroll)
         updateEngineButtons()
         startHudLoop()
@@ -149,18 +156,14 @@ class NormalPerformanceActivity : Activity() {
     private fun updateEngineButtons() {
         if (isSvgaNext) {
             btnSvgaNext.text = "🟢 SVGA-Next"
-            btnSvgaNext.setBackgroundColor(Color.rgb(46, 139, 87))
-            btnSvgaNext.setTextColor(Color.WHITE)
+            DemoUi.styleButton(btnSvgaNext, true)
             btnOfficial.text = "⚪ 官方 SVGAPlayer"
-            btnOfficial.setBackgroundColor(Color.rgb(230, 235, 242))
-            btnOfficial.setTextColor(Color.rgb(60, 70, 85))
+            DemoUi.styleButton(btnOfficial)
         } else {
             btnSvgaNext.text = "⚪ SVGA-Next"
-            btnSvgaNext.setBackgroundColor(Color.rgb(230, 235, 242))
-            btnSvgaNext.setTextColor(Color.rgb(60, 70, 85))
+            DemoUi.styleButton(btnSvgaNext)
             btnOfficial.text = "🔵 官方 SVGAPlayer"
-            btnOfficial.setBackgroundColor(Color.rgb(30, 144, 255))
-            btnOfficial.setTextColor(Color.WHITE)
+            DemoUi.styleButton(btnOfficial, true, DemoUi.officialSelected)
         }
     }
 
@@ -207,10 +210,10 @@ class NormalPerformanceActivity : Activity() {
                             isPlaying = true
                             statusText.text = "状态：SVGA-Next 播放中 · ${videoItem.videoSize.width.toInt()}×${videoItem.videoSize.height.toInt()} · FPS: ${videoItem.FPS}"
                             Log.i(LOG_TAG, ">>> SVGA_NEXT_PLAY_START <<<")
-                        }
+                        } else videoItem.clear()
                     }
                 }
-                override fun onError() { runOnUiThread { statusText.text = "状态：SVGA-Next 加载失败" } }
+                override fun onError() { runOnUiThread { if (svgaNextPlayer === player) statusText.text = "SVGA-Next 加载失败 · 请检查网络或重新选择素材" } }
             }
             when (source) {
                 is BenchmarkSource.Asset -> parser.decodeFromAssets(source.path, cb)
@@ -243,10 +246,10 @@ class NormalPerformanceActivity : Activity() {
                             isPlaying = true
                             statusText.text = "状态：官方 播放中 · ${videoItem.videoSize.width.toInt()}×${videoItem.videoSize.height.toInt()} · FPS: ${videoItem.FPS}"
                             Log.i(LOG_TAG, ">>> OFFICIAL_PLAY_START <<<")
-                        }
+                        } else videoItem.clear()
                     }
                 }
-                override fun onError() { runOnUiThread { statusText.text = "状态：官方 加载失败" } }
+                override fun onError() { runOnUiThread { if (officialPlayer === player) statusText.text = "官方加载失败 · 请检查网络或重新选择素材" } }
             }
             when (source) {
                 is BenchmarkSource.Asset -> parser.decodeFromAssets(source.path, cb)

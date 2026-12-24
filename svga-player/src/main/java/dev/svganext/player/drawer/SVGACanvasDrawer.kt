@@ -8,7 +8,6 @@ import android.widget.ImageView
 import dev.svganext.player.SVGADynamicEntity
 import dev.svganext.player.SVGAAudioPlayback
 import dev.svganext.player.SVGAVideoEntity
-import dev.svganext.player.entities.SVGAVideoShapeEntity
 
 /**
  * Created by cuiminghui on 2017/3/29.
@@ -26,10 +25,8 @@ internal class SVGACanvasDrawer(
     private val drawTextCache: HashMap<String, Bitmap> = hashMapOf()
     private val textShaderCache: HashMap<String, Pair<Bitmap, BitmapShader>> = hashMapOf()
     private var lastTextVersion: Long = -1L
-    private val pathCache = PathCache()
+    private val dashEffects = DashEffectCache()
 
-    private var beginIndexList: Array<Boolean>? = null
-    private var endIndexList: Array<Boolean>? = null
     private class HitArea {
         var key: String = ""
         val inverse = Matrix()
@@ -75,6 +72,8 @@ internal class SVGACanvasDrawer(
         textShaderCache.clear()
         lastTextVersion = -1L
         sharedValues.resetMatteBuffer()
+        dashEffects.clear()
+        clearSpritePlan()
         hitAreaCount = 0
         hitAreas.clear()
         hitVersion = -1
@@ -93,58 +92,35 @@ internal class SVGACanvasDrawer(
             audioPlayback.onFrame(frameIndex)
         }
         if (canvas.width <= 0 || canvas.height <= 0) { finishClickBounds(); return }
-        this.pathCache.onSizeChanged(canvas)
         val sprites = requestFrameSprites(frameIndex)
-        // Filter null sprites
-        if (sprites.count() <= 0) { finishClickBounds(); return }
-        var matteSprites: HashMap<String, SVGADrawerSprite>? = null
+        if (sprites.isEmpty()) { finishClickBounds(); return }
         var saveID = -1
-        beginIndexList = null
-        endIndexList = null
-
-        // Filter no matte layer
-        var hasMatteLayer = false
-        sprites.get(0).imageKey?.let {
-            if (it.endsWith(".matte")) {
-                hasMatteLayer = true
-            }
-        }
-        sprites.forEachIndexed { index, svgaDrawerSprite ->
-
-            // Save matte sprite
-            svgaDrawerSprite.imageKey?.let {
-                /// No matte layer included or VERSION Unsopport matte
-                if (!hasMatteLayer || Build.VERSION.SDK_INT < Build.VERSION_CODES.LOLLIPOP) {
-                    // Normal sprite
-                    drawSprite(svgaDrawerSprite, canvas, frameIndex, recordHitAreas)
-                    // Continue
-                    return@forEachIndexed
+        // Preserve the existing format contract: matte declarations begin the
+        // visible sprite stream. Missing masks leave content unmasked.
+        val hasMatteLayer = sprites[0].isMatte && Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP
+        try {
+            for (index in sprites.indices) {
+                val sprite = sprites[index]
+                if (!hasMatteLayer) {
+                    drawSprite(sprite, canvas, frameIndex, recordHitAreas)
+                    continue
                 }
-                /// Cache matte sprite
-                if (it.endsWith(".matte")) {
-                    val cache = matteSprites ?: HashMap<String, SVGADrawerSprite>().also { matteSprites = it }
-                    cache[it] = svgaDrawerSprite
-                    // Continue
-                    return@forEachIndexed
+                if (sprite.isMatte) {
+                    rememberMatte(sprite)
+                    continue
                 }
-            }
-            /// Is matte begin
-            if (isMatteBegin(index, sprites)) {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                val matteKey = sprite.matteKey
+                val previous = sprites.getOrNull(index - 1)
+                val next = sprites.getOrNull(index + 1)
+                if (!matteKey.isNullOrEmpty() && previous?.takeUnless { it.isMatte }?.matteKey != matteKey) {
                     saveID = canvas.saveLayer(0f, 0f, canvas.width.toFloat(), canvas.height.toFloat(), null)
-                } else {
-                    canvas.save()
                 }
-            }
-            /// Normal matte
-            drawSprite(svgaDrawerSprite, canvas, frameIndex, recordHitAreas)
-
-            /// Is matte end
-            if (isMatteEnd(index, sprites)) {
-                if (saveID != -1) {
+                drawSprite(sprite, canvas, frameIndex, recordHitAreas)
+                if (!matteKey.isNullOrEmpty() && next?.takeUnless { it.isMatte }?.matteKey != matteKey && saveID != -1) {
                     try {
-                        matteSprites?.get(svgaDrawerSprite.matteKey)?.let { mask ->
-                            drawSprite(mask, sharedValues.shareMatteCanvas(canvas.width, canvas.height), frameIndex, recordHitAreas = false)
+                        findMatte(sprite)?.let { mask ->
+                            drawSprite(mask, sharedValues.shareMatteCanvas(canvas.width, canvas.height), frameIndex,
+                                recordHitAreas = false)
                             canvas.drawBitmap(sharedValues.sharedMatteBitmap(), 0f, 0f, sharedValues.shareMattePaint())
                         }
                     } finally {
@@ -153,74 +129,12 @@ internal class SVGACanvasDrawer(
                     }
                 }
             }
+        } finally {
+            // Even custom drawers throwing must not strand scratch slots or a layer.
+            if (saveID != -1) canvas.restoreToCount(saveID)
+            releaseFrameSprites(sprites)
+            finishClickBounds()
         }
-        releaseFrameSprites(sprites)
-        finishClickBounds()
-    }
-
-    private fun isMatteBegin(spriteIndex: Int, sprites: List<SVGADrawerSprite>): Boolean {
-        if (beginIndexList == null) {
-            val boolArray = Array(sprites.count()) { false }
-            sprites.forEachIndexed { index, svgaDrawerSprite ->
-                svgaDrawerSprite.imageKey?.let {
-                    /// Filter matte sprite
-                    if (it.endsWith(".matte")) {
-                        // Continue
-                        return@forEachIndexed
-                    }
-                }
-                svgaDrawerSprite.matteKey?.let {
-                    if (it.length > 0) {
-                        sprites.get(index - 1)?.let { lastSprite ->
-                            if (lastSprite.matteKey.isNullOrEmpty()) {
-                                boolArray[index] = true
-                            } else {
-                                if (lastSprite.matteKey != svgaDrawerSprite.matteKey) {
-                                    boolArray[index] = true
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            beginIndexList = boolArray
-        }
-        return beginIndexList?.get(spriteIndex) ?: false
-    }
-
-    private fun isMatteEnd(spriteIndex: Int, sprites: List<SVGADrawerSprite>): Boolean {
-        if (endIndexList == null) {
-            val boolArray = Array(sprites.count()) { false }
-            sprites.forEachIndexed { index, svgaDrawerSprite ->
-                svgaDrawerSprite.imageKey?.let {
-                    /// Filter matte sprite
-                    if (it.endsWith(".matte")) {
-                        // Continue
-                        return@forEachIndexed
-                    }
-                }
-                svgaDrawerSprite.matteKey?.let {
-                    if (it.length > 0) {
-                        // Last one
-                        if (index == sprites.count() - 1) {
-                            boolArray[index] = true
-                        } else {
-                            sprites.get(index + 1)?.let { nextSprite ->
-                                if (nextSprite.matteKey.isNullOrEmpty()) {
-                                    boolArray[index] = true
-                                } else {
-                                    if (nextSprite.matteKey != svgaDrawerSprite.matteKey) {
-                                        boolArray[index] = true
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            endIndexList = boolArray
-        }
-        return endIndexList?.get(spriteIndex) ?: false
     }
 
     private fun shareFrameMatrix(transform: Matrix): Matrix {
@@ -254,7 +168,7 @@ internal class SVGACanvasDrawer(
         if (isHidden) {
             return
         }
-        val bitmapKey = if (imageKey.endsWith(".matte")) imageKey.substring(0, imageKey.length - 6) else imageKey
+        val bitmapKey = sprite.bitmapKey
         val drawingBitmap = (dynamicItem.dynamicImage[bitmapKey] ?: videoItem.imageMap[bitmapKey])
                 ?: return
         if (drawingBitmap.isRecycled) return
@@ -286,7 +200,7 @@ internal class SVGACanvasDrawer(
         // Matrix.mapRect includes all four transformed corners (unlike
         // multiplying only diagonal values, which fails under rotation/mirror).
         // Inverse testing avoids treating the rectangle's bounding box as a hit.
-        if (!imageKey.endsWith(".matte") && layoutW > 0 && layoutH > 0 &&
+        if (!sprite.isMatte && layoutW > 0 && layoutH > 0 &&
             layoutW.isFinite() && layoutH.isFinite()) {
             dynamicItem.dynamicIClickArea[imageKey]?.let { listener ->
                 clickRect.set(0f, 0f, drawingBitmap.width.toFloat(), drawingBitmap.height.toFloat())
@@ -421,7 +335,16 @@ internal class SVGACanvasDrawer(
     }
 
     private fun drawShape(sprite: SVGADrawerSprite, canvas: Canvas) {
+        if (sprite.frameEntity.shapes.isEmpty()) return
         val frameMatrix = shareFrameMatrix(sprite.frameEntity.frameData)
+        var strokeScale = 0f
+        var hasStrokeScale = false
+        val clip = sprite.frameEntity.maskPath?.let { maskPath ->
+            this.sharedValues.sharedPath2().also { path ->
+                maskPath.buildPath(path)
+                path.transform(frameMatrix)
+            }
+        }
         sprite.frameEntity.shapes.forEach { shape ->
             shape.buildPath()
             shape.shapePath?.let {
@@ -431,7 +354,7 @@ internal class SVGACanvasDrawer(
                 paint.alpha = (sprite.frameEntity.alpha * 255).toInt()
                 val path = this.sharedValues.sharedPath()
                 path.reset()
-                path.addPath(this.pathCache.buildPath(shape))
+                path.addPath(it)
                 val shapeMatrix = this.sharedValues.sharedMatrix2()
                 shapeMatrix.reset()
                 shape.transform?.let {
@@ -447,15 +370,12 @@ internal class SVGACanvasDrawer(
                         if (alpha != 255) {
                             paint.alpha = alpha
                         }
-                        if (sprite.frameEntity.maskPath !== null) canvas.save()
-                        sprite.frameEntity.maskPath?.let { maskPath ->
-                            val path2 = this.sharedValues.sharedPath2()
-                            maskPath.buildPath(path2)
-                            path2.transform(frameMatrix)
-                            canvas.clipPath(path2)
+                        if (clip != null) {
+                            canvas.save()
+                            canvas.clipPath(clip)
                         }
                         canvas.drawPath(path, paint)
-                        if (sprite.frameEntity.maskPath !== null) canvas.restore()
+                        if (clip != null) canvas.restore()
                     }
                 }
                 shape.styles?.strokeWidth?.let {
@@ -469,7 +389,11 @@ internal class SVGACanvasDrawer(
                                 paint.alpha = alpha
                             }
                         }
-                        val scale = matrixScale(frameMatrix)
+                        if (!hasStrokeScale) {
+                            strokeScale = matrixScale(frameMatrix)
+                            hasStrokeScale = true
+                        }
+                        val scale = strokeScale
                         shape.styles?.strokeWidth?.let {
                             paint.strokeWidth = it * scale
                         }
@@ -492,21 +416,19 @@ internal class SVGACanvasDrawer(
                         }
                         shape.styles?.lineDash?.let {
                             if (it.size == 3 && (it[0] > 0 || it[1] > 0)) {
-                                paint.pathEffect = DashPathEffect(floatArrayOf(
-                                        (if (it[0] < 1.0f) 1.0f else it[0]) * scale,
-                                        (if (it[1] < 0.1f) 0.1f else it[1]) * scale
-                                ), it[2] * scale)
+                                paint.pathEffect = dashEffects.get(
+                                    (if (it[0] < 1.0f) 1.0f else it[0]) * scale,
+                                    (if (it[1] < 0.1f) 0.1f else it[1]) * scale,
+                                    it[2] * scale)
+
                             }
                         }
-                        if (sprite.frameEntity.maskPath !== null) canvas.save()
-                        sprite.frameEntity.maskPath?.let { maskPath ->
-                            val path2 = this.sharedValues.sharedPath2()
-                            maskPath.buildPath(path2)
-                            path2.transform(frameMatrix)
-                            canvas.clipPath(path2)
+                        if (clip != null) {
+                            canvas.save()
+                            canvas.clipPath(clip)
                         }
                         canvas.drawPath(path, paint)
-                        if (sprite.frameEntity.maskPath !== null) canvas.restore()
+                        if (clip != null) canvas.restore()
                     }
                 }
             }
@@ -640,29 +562,21 @@ internal class SVGACanvasDrawer(
         }
     }
 
-    class PathCache {
-
-        private var canvasWidth: Int = 0
-        private var canvasHeight: Int = 0
-        private val cache = HashMap<SVGAVideoShapeEntity, Path>()
-
-        fun onSizeChanged(canvas: Canvas) {
-            if (this.canvasWidth != canvas.width || this.canvasHeight != canvas.height) {
-                this.cache.clear()
+    /** Fixed-size exact-value cache; no quantization of animated dash lengths. */
+    internal class DashEffectCache {
+        private class Entry(val on: Float, val off: Float, val phase: Float, val effect: DashPathEffect)
+        private val entries = arrayOfNulls<Entry>(16)
+        private var next = 0
+        fun get(on: Float, off: Float, phase: Float): DashPathEffect {
+            for (index in entries.indices) {
+                val entry = entries[index] ?: continue
+                if (entry.on == on && entry.off == off && entry.phase == phase) return entry.effect
             }
-            this.canvasWidth = canvas.width
-            this.canvasHeight = canvas.height
+            val effect = DashPathEffect(floatArrayOf(on, off), phase)
+            entries[next] = Entry(on, off, phase, effect)
+            next = (next + 1) % entries.size
+            return effect
         }
-
-        fun buildPath(shape: SVGAVideoShapeEntity): Path {
-            if (!this.cache.containsKey(shape)) {
-                val path = Path()
-                shape.shapePath?.let(path::set)
-                this.cache[shape] = path
-            }
-            return this.cache[shape]!!
-        }
-
+        fun clear() { entries.fill(null); next = 0 }
     }
-
 }

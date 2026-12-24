@@ -184,4 +184,57 @@ class ManagedSvgaImageViewTest {
         assertFalse(view.isAnimating)
         assertNotNull(view.drawable)
     }
+    @Test fun hostViewportEligibilityPreventsInvisibleLoadsAndReusesPreparedCache() {
+        val main = shadowOf(Looper.getMainLooper())
+        view.viewportVisible = false
+        view.bind(loader, request)
+        assertTrue(decoder.calls.isEmpty())
+        view.viewportVisible = true
+        assertEquals(1, decoder.calls.size)
+        view.viewportVisible = false
+        assertEquals(1, decoder.calls.single().cancelCount)
+        val stale = emptyVideo(view.context)
+        decoder.calls.single().succeed(stale)
+        main.idle()
+        assertNull(view.drawable)
+        assertTrue(stale.isReleased)
+        view.viewportVisible = true
+        val current = emptyVideo(view.context)
+        decoder.calls.last().succeed(current)
+        main.idle()
+        val originalDrawable = view.drawable
+        view.viewportVisible = false
+        view.viewportVisible = true
+        main.idle()
+        assertSame(originalDrawable, view.drawable)
+        view.viewportVisible = false
+        main.idle()
+        assertNull(view.drawable)
+        view.viewportVisible = true
+        main.idle()
+        assertEquals(2, decoder.calls.size)
+        assertSame(current, (view.drawable as SVGADrawable).videoItem)
+    }
+
+    @Test fun firstDrawObserverWaitsForCurrentEligibleDrawAndFiresOnce() {
+        val main = shadowOf(Looper.getMainLooper())
+        val frames = mutableListOf<Pair<SvgaRequest, Double>>()
+        val replacement = request.copy(source = SvgaSource.Asset("replacement.svga"))
+        view.onFirstFrameDrawn = { r, ms -> frames.add(r to ms) }
+        view.bind(loader, request)
+        view.bind(loader, replacement)
+        decoder.calls[0].succeed(emptyVideo(view.context))
+        decoder.calls[1].succeed(emptyVideo(view.context))
+        main.idle()
+        view.layout(0, 0, 200, 200)
+        val bitmap = android.graphics.Bitmap.createBitmap(200, 200, android.graphics.Bitmap.Config.ARGB_8888)
+        try {
+            val canvas = android.graphics.Canvas(bitmap)
+            view.draw(canvas)
+            view.draw(canvas)
+            assertEquals(listOf(replacement), frames.map { it.first })
+            assertTrue(frames.single().second >= 0.0)
+        } finally { bitmap.recycle() }
+    }
+
 }

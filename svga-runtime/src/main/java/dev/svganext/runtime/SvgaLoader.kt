@@ -22,6 +22,26 @@ import dev.svganext.player.SVGAVideoEntity
  */
 data class LiveResourceStats(val entityCount: Int, val estimatedBytes: Long)
 
+/** Process-local, per-loader counters. Ready latency measures request-to-successful
+ * main-thread callback delivery, not first rendered frame or GPU performance. */
+data class SvgaLoadDiagnostics(
+    val requests: Long,
+    val prefetchRequests: Long,
+    val cacheHits: Long,
+    val coalescedRequests: Long,
+    val startedDecodes: Long,
+    val deliveredSuccesses: Long,
+    val deliveredFailures: Long,
+    val cancelledRequests: Long,
+    val rejectedPrefetchRequests: Long,
+    val rejectedDecodes: Long,
+    val activeFlights: Int,
+    val queuedPrefetchFlights: Int,
+    val pendingCallbacks: Int,
+    val meanReadyLatencyMs: Double?,
+    val maxReadyLatencyMs: Long?,
+)
+
 class SvgaLoader internal constructor(
     context: Context,
     config: SvgaConfig,
@@ -35,7 +55,21 @@ class SvgaLoader internal constructor(
     private val handler = Handler(Looper.getMainLooper())
     private val lock = Any()
     private var closed = false
-    private val flights = HashMap<String, Flight>()
+    private val flights = LinkedHashMap<String, Flight>()
+    private var prefetchScheduled = false
+    private val prefetchDrain = Runnable { drainPrefetch() }
+    private var requests = 0L
+    private var prefetchRequests = 0L
+    private var cacheHits = 0L
+    private var coalescedRequests = 0L
+    private var startedDecodes = 0L
+    private var deliveredSuccesses = 0L
+    private var deliveredFailures = 0L
+    private var cancelledRequests = 0L
+    private var rejectedPrefetchRequests = 0L
+    private var rejectedDecodes = 0L
+    private var totalReadyLatencyMs = 0.0
+    private var maxReadyLatencyMs = 0L
     private val pending = HashSet<Waiter>()
     private val liveResources = java.util.IdentityHashMap<SVGAVideoEntity, Long>()
     private var scanScheduled = false
@@ -68,9 +102,33 @@ class SvgaLoader internal constructor(
     }
 
     /** Callback delivery always occurs on the main Looper, including a cache hit or failure. */
-    fun load(request: SvgaRequest, callback: (Result<ResourceLease<SVGAVideoEntity>>) -> Unit): CancelHandle {
+    fun load(request: SvgaRequest, callback: (Result<ResourceLease<SVGAVideoEntity>>) -> Unit): CancelHandle =
+        loadInternal(request, foreground = true, callback = callback)
+
+    /**
+     * Speculatively prepare an entity using the shared memory cache and exact request
+     * key. Does not bind a View or transfer a client lease. Success means preparation
+     * completed; oversized or subsequently evicted entities are not guaranteed cached.
+     * At most 16 distinct speculative flights queue and only one can start while
+     * there is no active foreground flight. Foreground loads bypass this queue,
+     * promoting an exact queued match instead of decoding twice. An already
+     * running decode is not preempted.
+     */
+    @JvmOverloads
+    fun prefetch(request: SvgaRequest, callback: (Result<Unit>) -> Unit = {}): CancelHandle =
+        loadInternal(request, foreground = false) { result ->
+            callback(result.map { it.close() })
+        }
+
+    private fun loadInternal(
+        request: SvgaRequest,
+        foreground: Boolean,
+        callback: (Result<ResourceLease<SVGAVideoEntity>>) -> Unit,
+    ): CancelHandle {
         val waiter = Waiter(callback)
         val accepted = synchronized(lock) {
+            requests++
+            if (!foreground) prefetchRequests++
             if (closed) false
             else {
                 pending.add(waiter)
@@ -95,14 +153,24 @@ class SvgaLoader internal constructor(
             } else {
                 val cached = cache.acquire(key)
                 if (cached != null) {
+                    cacheHits++
                     ready = Result.success(cached)
                 } else {
-                    val flight = flights[key] ?: Flight(key, request).also {
-                        flights[key] = it
-                        start = it
+                    val existing = flights[key]
+                    if (existing == null && !foreground && flights.values.count { !it.started } >= 16) {
+                        rejectedPrefetchRequests++
+                        ready = Result.failure(java.util.concurrent.RejectedExecutionException("SVGA prefetch queue full"))
+                    } else {
+                        val flight = existing ?: Flight(key, request).also { flights[key] = it }
+                        if (existing != null) coalescedRequests++
+                        if (foreground && !flight.started) {
+                            flight.started = true
+                            start = flight
+                        }
+                        flight.waiters.add(waiter)
+                        waiter.flight = flight
+                        schedulePrefetchLocked()
                     }
-                    flight.waiters.add(waiter)
-                    waiter.flight = flight
                 }
             }
         }
@@ -111,9 +179,27 @@ class SvgaLoader internal constructor(
         return waiter
     }
 
+    // Always called under [lock]. Defer speculation one Looper turn so visible
+    // binds in the current layout pass can claim priority first.
+    private fun schedulePrefetchLocked() {
+        if (!closed && !prefetchScheduled && flights.values.none { it.started } && flights.isNotEmpty()) {
+            prefetchScheduled = handler.post(prefetchDrain)
+        }
+    }
+
+    private fun drainPrefetch() {
+        val next = synchronized(lock) {
+            prefetchScheduled = false
+            if (closed || flights.values.any { it.started }) return
+            flights.values.firstOrNull()?.also { it.started = true }
+        }
+        next?.let(::startDecode)
+    }
+
     private fun startDecode(flight: Flight) {
         synchronized(lock) {
             if (closed || flight.abandoned) return
+            startedDecodes++
         }
         val cancel = try {
             decoder.decode(flight.request) { complete(flight, it) }
@@ -145,6 +231,8 @@ class SvgaLoader internal constructor(
                     discard = decoded.getOrNull()
                 } else {
                     flights.remove(flight.key)
+                    val failure = decoded.exceptionOrNull()
+                    if (failure != null && hasQueueRejection(failure)) rejectedDecodes++
                     val listeners = flight.waiters.toList()
                     flight.waiters.clear()
                     listeners.forEach { it.flight = null }
@@ -171,6 +259,7 @@ class SvgaLoader internal constructor(
         }
         discard?.let(::releaseVideo)
         deliveries.forEach { (waiter, result) -> waiter.enqueue(result) }
+        synchronized(lock) { schedulePrefetchLocked() }
     }
 
     // A platform cleanup failure cannot invalidate the new owner committed by
@@ -199,6 +288,27 @@ class SvgaLoader internal constructor(
 
     fun stats(): CacheStats = cache.stats()
 
+    private fun hasQueueRejection(failure: Throwable): Boolean {
+        var cause: Throwable? = failure
+        repeat(16) {
+            if (cause is java.util.concurrent.RejectedExecutionException) return true
+            cause = cause?.cause ?: return false
+        }
+        return false
+    }
+
+    /** No identifiers, per-request history, network submission or external telemetry. */
+    fun diagnostics(): SvgaLoadDiagnostics = synchronized(lock) {
+        SvgaLoadDiagnostics(
+            requests, prefetchRequests, cacheHits, coalescedRequests, startedDecodes,
+            deliveredSuccesses, deliveredFailures, cancelledRequests,
+            rejectedPrefetchRequests, rejectedDecodes,
+            flights.values.count { it.started }, flights.values.count { !it.started }, pending.size,
+            if (deliveredSuccesses == 0L) null else totalReadyLatencyMs / deliveredSuccesses,
+            if (deliveredSuccesses == 0L) null else maxReadyLatencyMs,
+        )
+    }
+
     /** Prepared entities still owned by cache or clients, including evicted-but-leased entities.
      * This is an estimate, not a process memory or GPU measurement. */
     fun liveResourceStats(): LiveResourceStats = synchronized(lock) {
@@ -218,6 +328,7 @@ class SvgaLoader internal constructor(
             requests = pending.toList()
         }
         handler.removeCallbacks(idleScan)
+        handler.removeCallbacks(prefetchDrain)
         requests.forEach { it.cancel() }
         application.unregisterComponentCallbacks(this)
         cache.close()
@@ -226,6 +337,7 @@ class SvgaLoader internal constructor(
     private class Flight(val key: String, val request: SvgaRequest) {
         val waiters = LinkedHashSet<Waiter>()
         var cancelDecode: CancelHandle? = null
+        var started = false
         var completed = false
         var completedValue: SVGAVideoEntity? = null
         var abandoned = false
@@ -234,6 +346,7 @@ class SvgaLoader internal constructor(
     private inner class Waiter(callback: (Result<ResourceLease<SVGAVideoEntity>>) -> Unit) : CancelHandle {
         var flight: Flight? = null // Accessed only under loader lock.
         private val stateLock = Any()
+        private val requestedAt = SystemClock.elapsedRealtime()
         private var observer: ((Result<ResourceLease<SVGAVideoEntity>>) -> Unit)? = callback
         private var cancelled = false
         private var delivered = false
@@ -251,7 +364,7 @@ class SvgaLoader internal constructor(
                 result.getOrNull()?.close()
                 return
             }
-            handler.post {
+            val posted = handler.post {
                 var listener: ((Result<ResourceLease<SVGAVideoEntity>>) -> Unit)? = null
                 val delivery = synchronized(stateLock) {
                     if (cancelled) null
@@ -262,7 +375,15 @@ class SvgaLoader internal constructor(
                         observer = null
                     }
                 } ?: return@post
-                synchronized(lock) { pending.remove(this) }
+                synchronized(lock) {
+                    pending.remove(this)
+                    if (delivery.isSuccess) {
+                        deliveredSuccesses++
+                        val elapsed = (SystemClock.elapsedRealtime() - requestedAt).coerceAtLeast(0)
+                        totalReadyLatencyMs += elapsed.toDouble()
+                        maxReadyLatencyMs = maxOf(maxReadyLatencyMs, elapsed)
+                    } else deliveredFailures++
+                }
                 try {
                     checkNotNull(listener)(delivery)
                 } catch (error: Throwable) {
@@ -270,6 +391,7 @@ class SvgaLoader internal constructor(
                     throw error
                 }
             }
+            if (!posted) cancel()
         }
 
         override fun cancel() {
@@ -284,6 +406,7 @@ class SvgaLoader internal constructor(
             var cancelDecoder: CancelHandle? = null
             synchronized(lock) {
                 pending.remove(this)
+                cancelledRequests++
                 flight?.let { job ->
                     job.waiters.remove(this)
                     if (!job.completed && job.waiters.isEmpty()) {
@@ -293,6 +416,7 @@ class SvgaLoader internal constructor(
                     }
                 }
                 flight = null
+                schedulePrefetchLocked()
             }
             release?.getOrNull()?.close()
             cancelDecoder?.cancel()

@@ -12,21 +12,13 @@ import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
-import dev.svganext.runtime.ManagedSvgaImageView
-import dev.svganext.runtime.SvgaLoader
-import dev.svganext.runtime.SvgaSource
 
 /** Demo 首页与 Profiler 测试工作台入口 */
 class MainActivity : Activity() {
-    private lateinit var loader: SvgaLoader
-    private var first: ManagedSvgaImageView? = null
-    private var second: ManagedSvgaImageView? = null
-    private lateinit var status: TextView
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         SampleI18n.init(this)
-        loader = SvgaLoader(this)
         val body = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), dp(16), dp(16), dp(20))
@@ -80,7 +72,10 @@ class MainActivity : Activity() {
                     setStroke(dp(1), Color.rgb(215, 225, 240))
                     cornerRadius = dp(10).toFloat()
                 }
-                background = bg
+                background = android.graphics.drawable.RippleDrawable(
+                    android.content.res.ColorStateList.valueOf(Color.argb(30, 0, 99, 92)), bg, null)
+                minimumHeight = dp(76)
+                contentDescription = "$title, $subtitle"
                 isClickable = true
                 isFocusable = true
                 setOnClickListener { startActivity(Intent(this@MainActivity, target)) }
@@ -133,7 +128,7 @@ class MainActivity : Activity() {
             SampleI18n.str(this, R.string.nav_downsample_sub),
             DownsamplePerformanceActivity::class.java
         )
-        body.addView(sectionProfiler, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(16) })
+
 
         // ================= Section 2: 全自动化跑分报告 =================
         val sectionBenchmark = makeSection(SampleI18n.str(this, R.string.section_benchmark))
@@ -143,7 +138,7 @@ class MainActivity : Activity() {
             SampleI18n.str(this, R.string.nav_benchmark_sub),
             PerformanceActivity::class.java
         )
-        body.addView(sectionBenchmark, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(16) })
+
 
         // ================= Section 3: 核心特性与功能演示 =================
         val sectionCompat = makeSection(SampleI18n.str(this, R.string.section_features))
@@ -161,6 +156,14 @@ class MainActivity : Activity() {
         )
         body.addView(sectionCompat, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(16) })
 
+        body.addView(sectionBenchmark, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(16) })
+        body.addView(sectionProfiler, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(16) })
+        body.addView(TextView(this).apply {
+            text = SampleI18n.t("先体验功能，再比较基准，最后使用专用页面采集 Trace。", "Try playback features first, compare benchmarks, then capture traces in the dedicated labs.")
+            textSize = 14f
+            setTextColor(DemoUi.secondary)
+        })
+        DemoUi.polish(body)
         setContentView(scroll)
     }
 
@@ -178,7 +181,6 @@ class MainActivity : Activity() {
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
 
     override fun onDestroy() {
-        loader.close()
         super.onDestroy()
     }
 }

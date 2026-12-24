@@ -245,6 +245,7 @@
       <span class="en">Refactored from official SVGAPlayer-Android (662d0dc) with reference-counted ResourceLease ownership, byte-sized LRU caching, request coalescing, matte bitmap reuse, and drop-in svga-compat migration.</span>
       <span class="zh">基于官方 SVGAPlayer-Android (662d0dc) 深度重构，独立实现 ResourceLease 引用租约、按字节计量的 LRU 缓存、并发请求合并、遮罩位图复用与 svga-compat 零代码迁移。</span>
     </p>
+    <p><span class="en">Main (0.1.5-SNAPSHOT) includes unreleased P1/P2 rendering scratch reuse, optional foreground/speculative loading and local diagnostics, plus the reorganized Demo. Maven 0.1.4 contains P0 only. <a href="https://github.com/rendonglugit/svga-next/blob/main/docs/P1-P2.md">Changes &amp; validation</a>.</span><span class="zh">main（0.1.5-SNAPSHOT）已包含未发版的 P1/P2 绘制复用、可选前台优先与预取、本地诊断及 Demo 重整；Maven 0.1.4 仅含 P0。<a href="https://github.com/rendonglugit/svga-next/blob/main/docs/P1-P2.md">变更与验收边界</a>。</span></p>
     <div class="hero-actions">
       <a class="btn btn-primary" href="#quickstart">
         <span class="en">Get Started (v0.1.4)</span>
@@ -259,15 +260,15 @@
       <div class="stat-card">
         <div class="stat-val green">0.048 – 0.166 ms</div>
         <div class="stat-label">
-          <span class="en">Reload median via ResourceLease cache hit (vs 21.5 – 712.8 ms upstream)</span>
-          <span class="zh">缓存命中重加载中位耗时（官方原版为 21.5 – 712.8 ms）</span>
+          <span class="en">Historical v0.1.3 reload median via ResourceLease cache hit (vs 21.5 – 712.8 ms upstream)</span>
+          <span class="zh">历史 v0.1.3 缓存命中重加载中位耗时（官方原版为 21.5 – 712.8 ms）</span>
         </div>
       </div>
       <div class="stat-card">
         <div class="stat-val cyan">+1.70 MiB</div>
         <div class="stat-label">
-          <span class="en">Matte PSS delta over 3s playback (vs +27.35 MiB upstream leak)</span>
-          <span class="zh">遮罩动画 3 秒播放 PSS 增量（官方原版因未复用飙升 +27.35 MiB）</span>
+          <span class="en">Historical v0.1.3 matte PSS delta over 3s (vs +27.35 MiB upstream)</span>
+          <span class="zh">历史 v0.1.3 遮罩 3 秒 PSS 增量（官方 +27.35 MiB，非泄漏证明）</span>
         </div>
       </div>
       <div class="stat-card">
@@ -294,8 +295,8 @@
         <span class="zh">核心能力</span>
       </h2>
       <p class="section-sub">
-        <span class="en">Built to eliminate OOMs, flickering, concurrent view blackouts, and disk cache corruption in production live-streaming &amp; feed scenarios.</span>
-        <span class="zh">专为解决直播礼物、Feed 流列表复用等高频场景下的内存泄漏、并发黑屏、遮罩内存暴涨与磁盘缓存损坏而设计。</span>
+        <span class="en">Designed to reduce resource contention, stale bindings and cache corruption in live-streaming &amp; feed scenarios; budgets cannot guarantee zero OOMs.</span>
+        <span class="zh">面向礼物与 Feed 列表复用的资源争用、陈旧绑定、磁盘缓存损坏等问题；准入预算不保证零 OOM。</span>
       </p>
       <div class="grid-3">
         <div class="card">
@@ -311,7 +312,7 @@
         <div class="card">
           <div class="card-icon">🔒</div>
           <h3><span class="en">KeyedFileLocks &amp; Atomic Staging</span><span class="zh">分段读写锁与原子缓存发布</span></h3>
-          <p><span class="en">Per-key locks replace the global file lock. Temp-directory staging and atomic publish prevent half-written caches and auto-heal corrupt entries.</span><span class="zh">以 KeyedFileLocks 替代全局大锁，配合临时目录原子发布与坏目录自动自愈，彻底避免并发读写损坏。</span></p>
+          <p><span class="en">Per-key locks replace the global file lock. Temp-directory staging and atomic publish prevent half-written caches and auto-heal corrupt entries.</span><span class="zh">以 KeyedFileLocks 替代全局大锁，配合临时目录原子发布与坏目录自动自愈，降低并发读写损坏风险，允许安全重试。</span></p>
         </div>
         <div class="card">
           <div class="card-icon">🎭</div>

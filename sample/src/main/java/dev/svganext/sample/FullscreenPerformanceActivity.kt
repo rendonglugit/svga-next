@@ -46,6 +46,7 @@ class FullscreenPerformanceActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        SampleI18n.init(this)
         requestWindowFeature(Window.FEATURE_NO_TITLE)
         window.setFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN, WindowManager.LayoutParams.FLAG_FULLSCREEN)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -56,7 +57,7 @@ class FullscreenPerformanceActivity : Activity() {
         val topBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(12), dp(36), dp(12), dp(8))
+            setPadding(dp(10), dp(10), dp(10), dp(10))
             val bg = GradientDrawable().apply {
                 setColor(Color.argb(200, 30, 35, 45))
                 cornerRadius = dp(12).toFloat()
@@ -126,6 +127,7 @@ class FullscreenPerformanceActivity : Activity() {
 
         root.addView(topBar, topLp)
         root.addView(bottomBar, bottomLp)
+        DemoUi.polish(topBar, dark = true)
         setContentView(root)
 
         updateButtonStyles()
@@ -134,7 +136,7 @@ class FullscreenPerformanceActivity : Activity() {
     }
 
     private fun switchEngine(svgaNext: Boolean) {
-        if (isSvgaNext == svgaNext) return
+        if (isSvgaNext == svgaNext && !statusText.text.startsWith("加载失败")) return
         isSvgaNext = svgaNext
         Log.i(LOG_TAG, ">>> FULLSCREEN_SWITCH_ENGINE: ${if (isSvgaNext) "SVGA-Next" else "Official"} <<<")
         Toast.makeText(this, "全屏已切换为: ${if (isSvgaNext) "SVGA-Next" else "官方 SVGAPlayer"}", Toast.LENGTH_SHORT).show()
@@ -145,18 +147,14 @@ class FullscreenPerformanceActivity : Activity() {
     private fun updateButtonStyles() {
         if (isSvgaNext) {
             btnSvgaNext.text = "🟢 SVGA-Next"
-            btnSvgaNext.setBackgroundColor(Color.rgb(46, 139, 87))
-            btnSvgaNext.setTextColor(Color.WHITE)
+            DemoUi.styleButton(btnSvgaNext, true)
             btnOfficial.text = "⚪ 官方"
-            btnOfficial.setBackgroundColor(Color.rgb(70, 75, 85))
-            btnOfficial.setTextColor(Color.LTGRAY)
+            DemoUi.styleButton(btnOfficial, true, Color.rgb(54, 66, 79))
         } else {
             btnSvgaNext.text = "⚪ SVGA-Next"
-            btnSvgaNext.setBackgroundColor(Color.rgb(70, 75, 85))
-            btnSvgaNext.setTextColor(Color.LTGRAY)
+            DemoUi.styleButton(btnSvgaNext, true, Color.rgb(54, 66, 79))
             btnOfficial.text = "🔵 官方"
-            btnOfficial.setBackgroundColor(Color.rgb(30, 144, 255))
-            btnOfficial.setTextColor(Color.WHITE)
+            DemoUi.styleButton(btnOfficial, true, DemoUi.officialSelected)
         }
     }
 
@@ -199,10 +197,10 @@ class FullscreenPerformanceActivity : Activity() {
                             player.setVideoItem(videoItem)
                             player.startAnimation()
                             statusText.text = "全屏 SVGA-Next 正在全速绘制 · FPS: ${videoItem.FPS} · 硬件加速: ${player.isHardwareAccelerated}"
-                        }
+                        } else videoItem.clear()
                     }
                 }
-                override fun onError() {}
+                override fun onError() { runOnUiThread { if (svgaNextPlayer === player) statusText.text = "加载失败 · 检查网络后切换引擎重试" } }
             })
         } else {
             val player = object : OfficialView(this) {
@@ -229,10 +227,10 @@ class FullscreenPerformanceActivity : Activity() {
                             player.setVideoItem(videoItem)
                             player.startAnimation()
                             statusText.text = "全屏 官方 正在全速绘制 · FPS: ${videoItem.FPS} · 硬件加速: ${player.isHardwareAccelerated}"
-                        }
+                        } else videoItem.clear()
                     }
                 }
-                override fun onError() {}
+                override fun onError() { runOnUiThread { if (officialPlayer === player) statusText.text = "加载失败 · 检查网络后切换引擎重试" } }
             })
         }
     }
@@ -265,8 +263,18 @@ class FullscreenPerformanceActivity : Activity() {
 
     override fun onDestroy() {
         handler.removeCallbacksAndMessages(null)
-        svgaNextPlayer?.stopAnimation(false)
-        officialPlayer?.stopAnimation(false)
+        svgaNextPlayer?.let { player ->
+            player.stopAnimation(false)
+            (player.drawable as? dev.svganext.player.SVGADrawable)?.videoItem?.clear()
+            player.setImageDrawable(null)
+        }
+        officialPlayer?.let { player ->
+            player.stopAnimation(false)
+            (player.drawable as? dev.svganext.upstream.SVGADrawable)?.videoItem?.clear()
+            player.setImageDrawable(null)
+        }
+        svgaNextPlayer = null
+        officialPlayer = null
         super.onDestroy()
     }
 
