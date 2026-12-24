@@ -25,7 +25,7 @@ def digest():
                 "gradlew", "gradlew.bat", ".github/workflows/android.yml",
                 ".github/workflows/device-smoke.yml", ".github/workflows/publish.yml",
                 "tools/release_gate.py", "tools/test_release_gate.py",
-                "tools/device_smoke_report.py", "tools/audit_sources.py", "tools/sync_docs.py",
+                "tools/device_smoke_report.py", "tools/run_device_smoke.sh", "tools/audit_sources.py", "tools/sync_docs.py",
                 "LICENSE", "NOTICE")
     h = hashlib.sha256()
     for raw in sorted(filter(None, tracked)):

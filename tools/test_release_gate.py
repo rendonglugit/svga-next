@@ -1,4 +1,5 @@
 import hashlib
+import os
 import subprocess
 import tempfile
 import unittest
@@ -139,6 +140,91 @@ class GateTest(unittest.TestCase):
         path.write_bytes(smoke_xml("device"))
         with self.assertRaises(ValueError):
             validate_smoke_reports([path, path])
+
+class EmulatorHarnessTest(unittest.TestCase):
+    """SDK path and failure handling regressions, with no actual emulator attached."""
+
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.root = Path(self.temp.name)
+        self.sdk = self.root / "sdk with spaces"
+        self.script = Path(__file__).with_name("run_device_smoke.sh").resolve()
+        self.emulator = self.sdk / "emulator/emulator"
+        self.adb = self.sdk / "platform-tools/adb"
+        self.write_exec(self.emulator, """#!/bin/bash
+printf '%s\n' "$*" > emulator-args.txt
+if [[ "${MOCK_EXIT:-0}" = 1 ]]; then exit 42; fi
+exec sleep 120
+""")
+        self.write_exec(self.adb, """#!/bin/bash
+set -e
+[[ "$1 $2" = "-s emulator-5554" ]]
+shift 2
+printf '%s\n' "$*" >> adb-calls.txt
+case "$*" in
+  "shell getprop sys.boot_completed") echo "${MOCK_BOOT:-1}";;
+  "shell getprop ro.build.version.sdk") echo "${MOCK_API:-35}";;
+esac
+""")
+        for path in ["sample/build/outputs/apk/debug/sample.apk",
+                     "sample/build/outputs/apk/androidTest/debug/test.apk"]:
+            file = self.root / path
+            file.parent.mkdir(parents=True, exist_ok=True)
+            file.write_bytes(b"synthetic APK")
+        (self.root / "tools").mkdir()
+        (self.root / "tools/release_gate.py").write_text("print('synthetic fingerprint')\n")
+        (self.root / "tools/device_smoke_report.py").write_text("print('synthetic validator invocation')\n")
+        self.write_exec(self.root / "gradlew", """#!/bin/bash
+set -e
+[[ "$ANDROID_SERIAL" = "emulator-5554" ]]
+[[ "$*" = ":sample:connectedDebugAndroidTest" ]]
+touch gradle-called
+exit "${MOCK_GRADLE_EXIT:-0}"
+""")
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    @staticmethod
+    def write_exec(path, content):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content)
+        path.chmod(0o755)
+
+    def run_harness(self, **overrides):
+        env = dict(os.environ, ANDROID_HOME=str(self.sdk), EXPECTED_API="35", **overrides)
+        return subprocess.run(["bash", str(self.script)], cwd=self.root, env=env,
+                              text=True, capture_output=True, timeout=20)
+
+    def test_sdk_executables_need_not_be_on_path(self):
+        result = self.run_harness()
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertIn("-port 5554", (self.root / "emulator-args.txt").read_text())
+        self.assertTrue((self.root / "gradle-called").exists())
+        self.assertIn("emu kill", (self.root / "adb-calls.txt").read_text())
+        self.assertIn("synthetic validator invocation", (self.root / "device-smoke/validation.txt").read_text())
+
+    def test_missing_sdk_emulator_fails_before_adb(self):
+        self.emulator.unlink()
+        result = self.run_harness()
+        self.assertNotEqual(0, result.returncode)
+        self.assertIn("Required SDK executable not found", result.stderr)
+        self.assertFalse((self.root / "adb-calls.txt").exists())
+
+    def test_early_emulator_exit_fails_and_cleans_up(self):
+        result = self.run_harness(MOCK_EXIT="1", MOCK_BOOT="0")
+        self.assertNotEqual(0, result.returncode)
+        self.assertIn("Emulator exited before completing boot", result.stderr)
+        self.assertFalse((self.root / "gradle-called").exists())
+
+    def test_wrong_api_and_gradle_failure_do_not_validate(self):
+        result = self.run_harness(MOCK_API="23")
+        self.assertNotEqual(0, result.returncode)
+        self.assertFalse((self.root / "gradle-called").exists())
+        result = self.run_harness(MOCK_GRADLE_EXIT="17")
+        self.assertEqual(17, result.returncode)
+        self.assertFalse((self.root / "device-smoke/validation.txt").exists())
+
 
 if __name__ == "__main__":
     unittest.main()

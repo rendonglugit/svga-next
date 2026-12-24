@@ -22,6 +22,12 @@ No performance result is fabricated. The actual-device smoke harness covers thre
 
 Second integrated JVM/Robolectric run: 208 tests (core 33, player 89, runtime 45, compat 17, sample 24), zero failures/errors/skips. This includes the real packaged gift fixture's native-graphics pixel check; SoundPool generation checks use controlled shadow pools, not device audio playback. Source-boundary audit: 173 source files. Seven Python release-gate/report validation tests passed. Debug and profileable Demo APKs, instrumentation test APK and player/runtime/compat Release AARs all assembled successfully. Remote Android workflow and emulator runs are separate evidence; do not claim their results until completed.
 
+## Remote Android CI and emulator launcher correction (01:10 UTC+08)
+
+- [Android verification 51626053233](https://github.com/rendonglugit/svga-next/actions/runs/51626053233) passed on exact source `4d8e49d`. The original CI test-report artifact confirms 208 JVM/Robolectric tests (33/89/45/17/24), zero failed and zero ignored; audit and build succeeded.
+- [Device smoke 51626053272](https://github.com/rendonglugit/svga-next/actions/runs/51626053272) built both APKs on API 23 and 35 but both emulator-start jobs were cancelled. The original two artifacts show `emulator: command not found`. No instrumented tests ran and there is no device result. The Android SDK action had installed the emulator but its directory was not on PATH. The EXIT trap then waited on an unavailable device.
+- The launcher now invokes the SDK emulator/adb by absolute path, pins the emulator serial, fails when the launch process exits, bounds ADB/cleanup and test waits, and preserves diagnostics and exact test-report validation. Eleven Python gate/harness tests (including four new synthetic executable/launch/error-path regressions) run successfully locally. These do not simulate actual Android framework test success; repeat the two real emulator jobs.
+
 ## Remaining acceptance
 
 - Execute the emulator smoke on API 23 and API 35; preserve the exact app/test APK hashes and original results.
