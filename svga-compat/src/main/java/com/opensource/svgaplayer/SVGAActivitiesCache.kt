@@ -8,6 +8,12 @@ import dev.svganext.core.CacheStats
 import dev.svganext.core.ResourceLease
 
 /**
+ * Parsed entity identity; disk/source identity remains unchanged. Using a typed key
+ * avoids collisions between arbitrary legacy strings and sampling variants.
+ */
+internal data class CompatCacheKey(val source: String, val width: Int = 0, val height: Int = 0)
+
+/**
  * Legacy cache facade using the same byte/entry-bounded lease cache as runtime.
  * Large entries are delivered to callers but never retained outside the budget.
  */
@@ -23,7 +29,7 @@ class SVGAActivitiesCache private constructor() {
     }
 
     private class Owner(val entity: SVGAVideoEntity)
-    private val cache = ByteSizedCache<String, Owner>(
+    private val cache = ByteSizedCache<CompatCacheKey, Owner>(
         DEFAULT_MAX_SIZE.toLong(), { it.entity.estimatedCacheWeightBytes }, retainActive = false,
         dispose = { owner ->
             try { owner.entity.detachCache() }
@@ -40,7 +46,9 @@ class SVGAActivitiesCache private constructor() {
     fun stats(): CacheStats = cache.stats()
 
     /** If over the budget, the entity remains owned by the raw caller. */
-    fun put(key: String, entity: SVGAVideoEntity) {
+    fun put(key: String, entity: SVGAVideoEntity) = put(CompatCacheKey(key), entity)
+
+    internal fun put(key: CompatCacheKey, entity: SVGAVideoEntity) {
         entity.attachCache()
         val owner = Owner(entity)
         val lease = try { cache.putIfFitsAndAcquire(key, owner) }
@@ -48,9 +56,25 @@ class SVGAActivitiesCache private constructor() {
         if (lease == null) entity.detachCache(retire = false) else lease.close()
     }
 
+    /**
+     * Legacy string access prefers the unsampled variant, then the most recently
+     * accessed sampled variant if no original is cached. The parser never uses
+     * this fallback: it always looks up the exact requested sampling key.
+     */
+    private fun acquireLegacy(key: String): ResourceLease<Owner>? {
+        val original = CompatCacheKey(key)
+        cache.acquire(original)?.let { return it }
+        for (variant in cache.keysSnapshot().asReversed()) {
+            if (variant.source == key && variant != original) {
+                cache.acquire(variant)?.let { return it }
+            }
+        }
+        return null
+    }
+
     /** Explicit lease for callers retaining a cache hit asynchronously. */
     fun acquire(key: String): ResourceLease<SVGAVideoEntity>? {
-        val cacheLease = cache.acquire(key) ?: return null
+        val cacheLease = acquireLegacy(key) ?: return null
         return try {
             val entity = cacheLease.value.entity
             if (entity.isReleased) null else try { entity.retain() } catch (_: IllegalStateException) { null }
@@ -60,12 +84,12 @@ class SVGAActivitiesCache private constructor() {
     // Keep the historical raw accessor for immediate use. For asynchronous
     // ownership use acquire(), or the parser's pinned delivery.
     fun get(key: String): SVGAVideoEntity? {
-        val lease = cache.acquire(key) ?: return null
+        val lease = acquireLegacy(key) ?: return null
         return try { lease.value.entity.takeUnless { it.isReleased } }
         finally { lease.close() }
     }
 
-    internal fun beginDelivery(key: String): SVGAVideoEntity? {
+    internal fun beginDelivery(key: CompatCacheKey): SVGAVideoEntity? {
         val lease = cache.acquire(key) ?: return null
         return try {
             val entity = lease.value.entity
@@ -73,7 +97,10 @@ class SVGAActivitiesCache private constructor() {
         } finally { lease.close() }
     }
 
-    fun remove(cacheKey: String) = cache.remove(cacheKey)
+    /** Remove every cached sampling variant of the legacy source key. */
+    fun remove(cacheKey: String) {
+        cache.keysSnapshot().filter { it.source == cacheKey }.forEach(cache::remove)
+    }
     fun clear() = cache.clear()
 
     // Compatibility shims. There is no unbudgeted large-resource slot now.

@@ -26,17 +26,24 @@ import java.util.zip.ZipInputStream
  */
 internal val fileLocks = KeyedFileLocks()
 
-data class SvgaDecodeLimits(
+data class SvgaDecodeLimits @JvmOverloads constructor(
     val maxInputBytes: Int = 32 * 1024 * 1024,
     val maxInflatedBytes: Int = 128 * 1024 * 1024,
     val maxZipEntries: Int = 4096,
+    val maxBitmapPixels: Long = 32L * 1024 * 1024,
+    val maxDecodedBitmapBytes: Long = 96L * 1024 * 1024,
+    val maxInFlightBytes: Long = 256L * 1024 * 1024,
 ) {
     init {
-        require(maxInputBytes > 0 && maxInflatedBytes > 0 && maxZipEntries > 0)
+        require(maxInputBytes > 0 && maxInflatedBytes > 0 && maxZipEntries > 0 &&
+            maxBitmapPixels > 0 && maxDecodedBitmapBytes > 0 && maxInFlightBytes > 0)
     }
 }
 
-internal fun readBounded(input: InputStream, maxBytes: Int, cancelled: () -> Boolean = { false }): ByteArray {
+internal fun readBounded(input: InputStream, maxBytes: Int, cancelled: () -> Boolean = { false }): ByteArray =
+    DecodeBudget.open().use { budget -> readBounded(input, maxBytes, cancelled, budget) }
+
+internal fun readBounded(input: InputStream, maxBytes: Int, cancelled: () -> Boolean = { false }, budget: DecodeBudget.Scope): ByteArray {
     val output = ByteArrayOutputStream()
     val buffer = ByteArray(8192)
     while (true) {
@@ -44,13 +51,15 @@ internal fun readBounded(input: InputStream, maxBytes: Int, cancelled: () -> Boo
         val count = input.read(buffer)
         if (count < 0) break
         if (count == 0) continue
-        writeBounded(output, buffer, count, maxBytes)
+        writeBounded(output, buffer, count, maxBytes, budget)
     }
     return output.toByteArray()
 }
 
-private fun writeBounded(output: ByteArrayOutputStream, buffer: ByteArray, count: Int, maximum: Int) {
-    if (count > maximum - output.size()) throw IOException("SVGA exceeds byte limit ($maximum)")
+private fun writeBounded(output: ByteArrayOutputStream, buffer: ByteArray, count: Int, maximum: Int, budget: DecodeBudget.Scope) {
+    if (count > maximum - output.size()) throw DecodeLimitException("SVGA exceeds byte limit ($maximum)")
+    // Account for growing backing arrays and the final copy conservatively.
+    budget.reserve(count.toLong() * 3)
     output.write(buffer, 0, count)
 }
 
@@ -114,14 +123,20 @@ class SVGAParser(context: Context?) {
                     opened.setRequestProperty("Connection", "close")
                     opened.connect()
                     opened.inputStream.use { input ->
-                        val bytes = readBounded(input, decodeLimits.maxInputBytes) { cancelled.get() }
-                        synchronized(callbackLock) {
-                            if (!cancelled.get()) ByteArrayInputStream(bytes).use(complete)
+                        DecodeBudget.open().use { budget ->
+                            val bytes = readBounded(input, budget.limits.maxInputBytes, cancelled::get, budget)
+                            synchronized(callbackLock) {
+                                if (!cancelled.get()) ByteArrayInputStream(bytes).use(complete)
+                            }
                         }
                     }
                 } catch (e: Exception) {
                     synchronized(callbackLock) {
                         if (!cancelled.get()) failure(e)
+                    }
+                } catch (oom: OutOfMemoryError) {
+                    synchronized(callbackLock) {
+                        if (!cancelled.get()) failure(IOException("SVGA download allocation failed", oom))
                     }
                 } finally {
                     connection.compareAndSet(activeConnection, null)
@@ -132,8 +147,10 @@ class SVGAParser(context: Context?) {
         }
     }
 
+    private class DownloadPayload(val bytes: ByteArray, val budget: DecodeBudget.Scope)
+
     private class DownloadFlight {
-        val listeners = LinkedHashMap<Any, (Result<ByteArray>) -> Unit>()
+        val listeners = LinkedHashMap<Any, (Result<DownloadPayload>) -> Unit>()
         var cancel: (() -> Unit)? = null
         var abandoned = false
     }
@@ -144,7 +161,7 @@ class SVGAParser(context: Context?) {
         override fun hashCode(): Int = 31 * (31 * System.identityHashCode(backend) + noCache.hashCode()) + url.hashCode()
     }
 
-    private fun downloadShared(url: URL, complete: (InputStream) -> Unit, failure: (Exception) -> Unit): () -> Unit {
+    private fun downloadShared(url: URL, complete: (DownloadPayload) -> Unit, failure: (Exception) -> Unit): () -> Unit {
         val downloader = fileDownloader
         val backend = if (downloader.javaClass == FileDownloader::class.java) FileDownloader::class.java else downloader
         val key = DownloadKey(backend, downloader.noCache, url.toExternalForm())
@@ -155,13 +172,13 @@ class SVGAParser(context: Context?) {
             val selected = existing ?: DownloadFlight().also { downloads[key] = it }
             selected.listeners[token] = { result ->
                 if (!cancelled.get()) result.fold(
-                    { bytes -> try { ByteArrayInputStream(bytes).use(complete) } catch (e: Exception) { failure(e) } },
+                    { payload -> try { complete(payload) } catch (e: Exception) { failure(e) } },
                     { error -> failure(error as Exception) }
                 )
             }
             selected to (existing == null)
         }
-        fun finish(result: Result<ByteArray>) {
+        fun finish(result: Result<DownloadPayload>) {
             val listeners = synchronized(downloads) {
                 if (downloads[key] !== flight) return
                 downloads.remove(key)
@@ -174,8 +191,15 @@ class SVGAParser(context: Context?) {
         if (start) {
             try {
                 val cancel = downloader.resume(url, { input ->
-                    val result = try { Result.success(readBounded(input, decodeLimits.maxInputBytes)) } catch (e: Exception) { Result.failure(e) }
-                    finish(result)
+                    DecodeBudget.open().use { budget ->
+                        val result = try {
+                            Result.success(DownloadPayload(readBounded(input, budget.limits.maxInputBytes, {
+                                synchronized(downloads) { flight.abandoned }
+                            }, budget), budget))
+                        } catch (e: Exception) { Result.failure(e) }
+                        catch (oom: OutOfMemoryError) { Result.failure(IOException("SVGA download allocation failed", oom)) }
+                        finish(result)
+                    }
                 }, { finish(Result.failure(it)) })
                 val abandoned = synchronized(downloads) {
                     if (downloads[key] === flight) flight.cancel = cancel
@@ -208,6 +232,7 @@ class SVGAParser(context: Context?) {
 
         /** Bounds future downloads and decompression, including ZIP-expanded bytes. */
         @JvmStatic fun setDecodeLimits(limits: SvgaDecodeLimits) { decodeLimits = limits }
+        internal fun currentDecodeLimits(): SvgaDecodeLimits = decodeLimits
         private const val TAG = "SVGAParser"
 
         private val threadNum = AtomicInteger(0)
@@ -296,6 +321,7 @@ class SVGAParser(context: Context?) {
 
     private fun enqueueLocal(
         callback: ParseCompletion?, alias: String?,
+        releaseWork: () -> Unit = {},
         work: (ParseCompletion, () -> Boolean) -> Unit,
     ): () -> Unit {
         val cancelled = AtomicBoolean(false)
@@ -309,15 +335,17 @@ class SVGAParser(context: Context?) {
         }
         val executor = threadPoolExecutor
         val task = Runnable {
-            if (cancelled.get()) return@Runnable
-            try { work(guarded, cancelled::get) }
-            catch (e: Exception) { invokeErrorCallback(e, guarded, alias) }
+            try {
+                if (!cancelled.get()) work(guarded, cancelled::get)
+            } catch (e: Exception) { invokeErrorCallback(e, guarded, alias) }
+            catch (oom: OutOfMemoryError) { invokeErrorCallback(IOException("SVGA decode allocation failed", oom), guarded, alias) }
+            finally { releaseWork() }
         }
         try { executor.execute(task) }
-        catch (e: Exception) { invokeErrorCallback(e, guarded, alias) }
+        catch (e: Exception) { releaseWork(); invokeErrorCallback(e, guarded, alias) }
         return {
             cancelled.set(true)
-            (executor as? ThreadPoolExecutor)?.remove(task)
+            if ((executor as? ThreadPoolExecutor)?.remove(task) == true) releaseWork()
             Unit
         }
     }
@@ -343,7 +371,7 @@ class SVGAParser(context: Context?) {
                     if (cached != null) {
                         deliver(Result.success(cached))
                     } else if (!cancelled.get()) {
-                        val cancel = downloadShared(url, { input ->
+                        val cancel = downloadShared(url, { payload ->
                             if (!cancelled.get()) {
                                 val artifact = fileLocks.withLock(key) {
                                     if (cancelled.get()) null else cachedUrlArtifact(key) ?: SVGACache.buildSvgaFile(key).also { file ->
@@ -353,16 +381,9 @@ class SVGAParser(context: Context?) {
                                                 publish()
                                             }
                                         }) { output ->
-                                            val buffer = ByteArray(8192)
-                                            var hasBytes = false
-                                            while (!cancelled.get()) {
-                                                val count = input.read(buffer)
-                                                if (count < 0) break
-                                                if (count > 0) hasBytes = true
-                                                output.write(buffer, 0, count)
-                                            }
                                             if (cancelled.get()) throw java.util.concurrent.CancellationException()
-                                            if (!hasBytes) throw IOException("Empty SVGA download")
+                                            if (payload.bytes.isEmpty()) throw IOException("Empty SVGA download")
+                                            output.write(payload.bytes)
                                         }
                                         SVGACache.touch(file)
                                         SVGACache.scheduleTrimIfNeeded()
@@ -435,14 +456,16 @@ class SVGAParser(context: Context?) {
             override fun onError() { if (!cancelled.get()) callback?.onError() }
             override fun onError(error: Exception) { if (!cancelled.get()) callback?.onError(error) }
         }
-        val cancelDownload = downloadShared(url, { input ->
+        val cancelDownload = downloadShared(url, { payload ->
             if (!cancelled.get()) {
-                // downloadShared delivers a private ByteArrayInputStream per
-                // subscriber; closing it after scheduling is harmless.
-                val cancelDecode = enqueueLocal(guard, urlPath) { completion, stopped ->
-                    decodeFromInputStreamWithSize(input, cacheKey, completion, false, playCallback,
-                        alias = urlPath, targetSize = targetSize, dispatch = false,
-                        cancelled = { cancelled.get() || stopped() })
+                // Hold the single shared response reservation through every queued consumer.
+                val owner = payload.budget.retain()
+                val cancelDecode = enqueueLocal(guard, urlPath, releaseWork = owner::close) { completion, stopped ->
+                    DecodeBudget.open().use { budget ->
+                        val isCancelled = { cancelled.get() || stopped() }
+                        decodeAndPrepare(payload.bytes, cacheKey, completion, playCallback, urlPath,
+                            targetSize, budget, isCancelled, publishRaw = true)
+                    }
                 }
                 local.set(cancelDecode)
                 if (cancelled.get()) local.getAndSet(null)?.invoke()
@@ -479,58 +502,56 @@ class SVGAParser(context: Context?) {
     ) {
         val task = Runnable {
             try {
-                LogUtils.info(TAG, "================ decode $alias from svga cachel file to entity ================")
-                val cachedBytes = fileLocks.read(cacheKey) {
-                    SVGACache.buildSvgaFile(cacheKey).let { file ->
+                DecodeBudget.open().use { budget ->
+                    val bytes = fileLocks.read(cacheKey) {
+                        val file = SVGACache.buildSvgaFile(cacheKey)
                         SVGACache.touch(file)
-                        FileInputStream(file).use { readBounded(it, decodeLimits.maxInputBytes, cancelled) }
+                        FileInputStream(file).use { readBounded(it, budget.limits.maxInputBytes, cancelled, budget) }
                     }
+                    val video = try {
+                        decodeBytes(bytes, cacheKey, targetSize, budget, cancelled)
+                    } catch (error: Exception) {
+                        if (!isAdmissionFailure(error) && !cancelled()) removeRawIfUnchanged(cacheKey, bytes)
+                        throw error
+                    }
+                    // Do not treat transient audio preparation errors as corrupt disk content.
+                    prepareForPlayback(video, callback, alias, playCallback, budget)
                 }
-                run {
-                    cachedBytes?.let { bytes ->
-                        if (isZipFile(bytes)) {
-                            fileLocks.withLock(cacheKey) {
-                                if (cachedUrlArtifact(cacheKey)?.isDirectory != true) {
-                                    ByteArrayInputStream(bytes).use { unzip(it, cacheKey, cancelled) }
-                                }
-                            }
-                            this.decodeFromCacheKey(cacheKey, callback, alias, playCallback, targetSize)
-                        } else {
-                            LogUtils.info(TAG, "inflate start")
-                            inflate(bytes, cancelled)?.let {
-                                LogUtils.info(TAG, "inflate complete")
-                                val videoItem = SVGAVideoEntity(
-                                    MovieEntity.ADAPTER.decode(it),
-                                    File(cacheKey),
-                                    targetSize.first,
-                                    targetSize.second
-                                )
-                                LogUtils.info(TAG, "SVGAVideoEntity prepare start")
-                                prepareForPlayback(videoItem, {
-                                    LogUtils.info(TAG, "SVGAVideoEntity prepare success")
-                                    this.invokeCompleteCallback(videoItem, callback, alias)
-                                },playCallback)
-
-                            } ?: this.invokeErrorCallback(
-                                Exception("inflate(bytes) cause exception"),
-                                callback,
-                                alias
-                            )
-                        }
-                    } ?: this.invokeErrorCallback(
-                        Exception("readAsBytes(inputStream) cause exception"),
-                        callback,
-                        alias
-                    )
-                }
-            } catch (e: java.lang.Exception) {
-                this.invokeErrorCallback(e, callback, alias)
-            } finally {
-                LogUtils.info(TAG, "================ decode $alias from svga cachel file to entity end ================")
+            } catch (error: Exception) {
+                invokeErrorCallback(error, callback, alias)
+            } catch (oom: OutOfMemoryError) {
+                invokeErrorCallback(IOException("SVGA decode allocation failed", oom), callback, alias)
             }
         }
         if (!dispatch) task.run()
         else try { threadPoolExecutor.execute(task) } catch (e: Exception) { invokeErrorCallback(e, callback, alias) }
+    }
+
+    private fun isAdmissionFailure(error: Throwable): Boolean =
+        generateSequence(error) { it.cause }.any {
+            it is DecodeLimitException || it is OutOfMemoryError || it is java.util.concurrent.CancellationException
+        }
+
+    /** A concurrent valid replacement must survive a failure from older bytes. */
+    private fun removeRawIfUnchanged(cacheKey: String, failedBytes: ByteArray) {
+        try {
+            fileLocks.withLock(cacheKey) {
+                val file = SVGACache.buildSvgaFile(cacheKey)
+                if (!file.isFile || file.length() != failedBytes.size.toLong()) return@withLock
+                val equal = FileInputStream(file).use { input ->
+                    val buffer = ByteArray(8192)
+                    var offset = 0
+                    while (offset < failedBytes.size) {
+                        val n = input.read(buffer, 0, minOf(buffer.size, failedBytes.size - offset))
+                        if (n <= 0) return@use false
+                        for (i in 0 until n) if (buffer[i] != failedBytes[offset + i]) return@use false
+                        offset += n
+                    }
+                    input.read() == -1
+                }
+                if (equal) file.delete()
+            }
+        } catch (_: Exception) { /* Preserve original parse error. */ }
     }
 
     fun decodeFromInputStream(
@@ -565,71 +586,19 @@ class SVGAParser(context: Context?) {
         LogUtils.info(TAG, "================ decode $alias from input stream ================")
         val decodeTask = Runnable {
             try {
-                readBounded(inputStream, decodeLimits.maxInputBytes, cancelled).let { bytes ->
-                    if (isZipFile(bytes)) {
-                        LogUtils.info(TAG, "decode from zip file")
-                        fileLocks.withLock(cacheKey) {
-                            val cacheDir = SVGACache.buildCacheDir(cacheKey)
-                            if (!hasValidCacheManifest(cacheDir)) {
-                                LogUtils.info(TAG, "no cached, prepare to unzip")
-                                ByteArrayInputStream(bytes).use { unzip(it, cacheKey, cancelled) }
-                                LogUtils.info(TAG, "unzip success")
-                            }
-                        }
-                        this.decodeFromCacheKey(cacheKey, callback, alias, playCallback, targetSize)
-                    } else {
-                        if (!SVGACache.isDefaultCache()) {
-                            // 如果 SVGACache 设置类型为 FILE
-                            try { threadPoolExecutor.execute {
-                                fileLocks.withLock(cacheKey) {
-                                    SVGACache.buildSvgaFile(cacheKey).let { cacheFile ->
-                                        try {
-                                            publishCacheFile(cacheFile) { it.write(bytes) }
-                                            SVGACache.touch(cacheFile)
-                                            SVGACache.scheduleTrimIfNeeded()
-                                        } catch (e: Exception) {
-                                            LogUtils.error(TAG, "create cache file fail.", e)
-                                        }
-                                    }
-                                }
-                            } } catch (e: java.util.concurrent.RejectedExecutionException) {
-                                LogUtils.warn(TAG, "Skipping optional cache publication: decode queue full")
-                            }
-                        }
-                        if (cancelled()) throw java.util.concurrent.CancellationException()
-                        LogUtils.info(TAG, "inflate start")
-                        inflate(bytes, cancelled)?.let {
-                            LogUtils.info(TAG, "inflate complete")
-                            val videoItem = SVGAVideoEntity(
-                                    MovieEntity.ADAPTER.decode(it),
-                                    File(cacheKey),
-                                    targetSize.first,
-                                    targetSize.second
-                            )
-                            LogUtils.info(TAG, "SVGAVideoEntity prepare start")
-                            prepareForPlayback(videoItem, {
-                                LogUtils.info(TAG, "SVGAVideoEntity prepare success")
-                                this.invokeCompleteCallback(videoItem, callback, alias)
-                            },playCallback)
-
-                        } ?: this.invokeErrorCallback(
-                                Exception("inflate(bytes) cause exception"),
-                                callback,
-                                alias
-                        )
-                    }
-                } ?: this.invokeErrorCallback(
-                        Exception("readAsBytes(inputStream) cause exception"),
-                        callback,
-                        alias
-                )
-            } catch (e: java.lang.Exception) {
-                this.invokeErrorCallback(e, callback, alias)
+                DecodeBudget.open().use { budget ->
+                    val bytes = readBounded(inputStream, budget.limits.maxInputBytes, cancelled, budget)
+                    decodeAndPrepare(bytes, cacheKey, callback, playCallback, alias, targetSize,
+                        budget, cancelled, publishRaw = true)
+                }
+            } catch (error: Exception) {
+                invokeErrorCallback(error, callback, alias)
+            } catch (oom: OutOfMemoryError) {
+                invokeErrorCallback(IOException("SVGA decode allocation failed", oom), callback, alias)
             } finally {
                 if (closeInputStream) {
-                    inputStream.close()
+                    try { inputStream.close() } catch (error: Exception) { LogUtils.error(TAG, error) }
                 }
-                LogUtils.info(TAG, "================ decode $alias from input stream end ================")
             }
         }
         if (!dispatch) {
@@ -644,6 +613,61 @@ class SVGAParser(context: Context?) {
             }
             invokeErrorCallback(e, callback, alias)
         }
+    }
+
+    private fun decodeAndPrepare(
+        bytes: ByteArray, cacheKey: String, callback: ParseCompletion?, playCallback: PlayCallback?,
+        alias: String?, targetSize: Pair<Int, Int>, budget: DecodeBudget.Scope,
+        cancelled: () -> Boolean, publishRaw: Boolean,
+    ) {
+        val video = decodeBytes(bytes, cacheKey, targetSize, budget, cancelled)
+        try {
+            if (cancelled()) throw java.util.concurrent.CancellationException()
+            // Only cache successfully parsed and validated raw data. Synchronous
+            // optional publication avoids retaining large arrays in a second queue.
+            if (publishRaw && !isZipFile(bytes) && !SVGACache.isDefaultCache()) {
+                try {
+                    fileLocks.withLock(cacheKey) {
+                        if (!cancelled()) {
+                            val file = SVGACache.buildSvgaFile(cacheKey)
+                            file.parentFile?.mkdirs()
+                            publishCacheFile(file) { it.write(bytes) }
+                            SVGACache.touch(file)
+                            SVGACache.scheduleTrimIfNeeded()
+                        }
+                    }
+                } catch (error: Exception) { LogUtils.error(TAG, "SVGA cache publication failed", error) }
+            }
+            if (cancelled()) throw java.util.concurrent.CancellationException()
+        } catch (error: Exception) {
+            video.clear()
+            throw error
+        }
+        prepareForPlayback(video, callback, alias, playCallback, budget)
+    }
+
+    private fun decodeBytes(
+        bytes: ByteArray, cacheKey: String, targetSize: Pair<Int, Int>,
+        budget: DecodeBudget.Scope, cancelled: () -> Boolean,
+    ): SVGAVideoEntity {
+        if (cancelled()) throw java.util.concurrent.CancellationException()
+        // Validate caller-provided keys before any fallback lookup or extraction.
+        val cacheDir = SVGACache.buildCacheDir(cacheKey)
+        if (isZipFile(bytes)) {
+            fileLocks.withLock(cacheKey) {
+                if (!hasValidCacheManifest(cacheDir)) ByteArrayInputStream(bytes).use { unzip(it, cacheKey, cancelled) }
+            }
+            return loadValidatedDirectory(cacheKey, targetSize, budget)
+        }
+        val inflated = inflate(bytes, cancelled, budget)
+        val entity = SVGAVideoEntity(MovieEntity.ADAPTER.decode(inflated), cacheDir,
+            targetSize.first, targetSize.second, budget)
+        return validateEntity(entity)
+    }
+
+    private fun validateEntity(entity: SVGAVideoEntity): SVGAVideoEntity {
+        try { entity.validateForPlayback(); return entity }
+        catch (error: Exception) { entity.clear(); throw error }
     }
 
     /**
@@ -676,27 +700,44 @@ class SVGAParser(context: Context?) {
     }
 
     private fun prepareForPlayback(
-        videoItem: SVGAVideoEntity,
-        callback: () -> Unit,
-        playCallback: PlayCallback?
+        videoItem: SVGAVideoEntity, callback: ParseCompletion?, alias: String?,
+        playCallback: PlayCallback?, budget: DecodeBudget.Scope,
     ) {
-        try {
-            videoItem.validateForPlayback()
-            videoItem.prepare(callback, playCallback)
-        } catch (e: Exception) {
-            videoItem.clear()
-            throw e
+        val main = Handler(Looper.getMainLooper())
+        val terminal = AtomicBoolean(false)
+        val reservation = budget.retain()
+        val timeout = Runnable {
+            if (terminal.compareAndSet(false, true)) {
+                try {
+                    try { videoItem.clear() } catch (error: Exception) { LogUtils.error(TAG, error) }
+                    callback?.onError(IOException("SVGA audio preparation timed out"))
+                } finally { reservation.close() }
+            }
         }
-    }
-
-    private fun invokeCompleteCallback(
-            videoItem: SVGAVideoEntity,
-            callback: ParseCompletion?,
-            alias: String?
-    ) {
-        Handler(Looper.getMainLooper()).post {
-            LogUtils.info(TAG, "================ $alias parser complete ================")
-            callback?.onComplete(videoItem)
+        // Native SoundPool loading is asynchronous; retain the decode budget until
+        // delivery and guarantee a terminal cleanup if callbacks never arrive.
+        main.postDelayed(timeout, 30_000L)
+        try {
+            videoItem.prepare({
+                if (terminal.compareAndSet(false, true)) {
+                    main.removeCallbacks(timeout)
+                    val posted = main.post {
+                        try {
+                            if (callback == null) videoItem.clear()
+                            else callback.onComplete(videoItem)
+                        } finally { reservation.close() }
+                    }
+                    if (!posted) {
+                        try { videoItem.clear() } finally { reservation.close() }
+                    }
+                }
+            }, playCallback)
+        } catch (error: Exception) {
+            if (terminal.compareAndSet(false, true)) {
+                main.removeCallbacks(timeout)
+                try { videoItem.clear() } finally { reservation.close() }
+                throw error
+            }
         }
     }
 
@@ -713,55 +754,43 @@ class SVGAParser(context: Context?) {
         }
     }
 
-    private class PreserveCacheValidationException(override val cause: Exception) : Exception(cause)
-
     private fun decodeFromCacheKey(
-        cacheKey: String,
-        callback: ParseCompletion?,
-        alias: String?,
-        playCallback: PlayCallback?,
-        targetSize: Pair<Int, Int>
+        cacheKey: String, callback: ParseCompletion?, alias: String?, playCallback: PlayCallback?,
+        targetSize: Pair<Int, Int>,
     ) {
         try {
-            val videoItem = try {
-                fileLocks.read(cacheKey) {
-                    decodeCachedDirectory(cacheKey, targetSize).also { item ->
-                        try {
-                            item.validateForPlayback()
-                        } catch (e: Exception) {
-                            val oom = item.decodingFailure is OutOfMemoryError
-                            item.clear()
-                            if (oom) throw PreserveCacheValidationException(e)
-                            throw e
-                        }
-                    }
-                }
-            } catch (e: PreserveCacheValidationException) {
-                throw e.cause
-            } catch (e: Exception) {
-                clearCorruptCacheDirectoryIfInvalid(cacheKey, targetSize)
-                throw e
+            DecodeBudget.open().use { budget ->
+                val video = loadValidatedDirectory(cacheKey, targetSize, budget)
+                prepareForPlayback(video, callback, alias, playCallback, budget)
             }
-            prepareForPlayback(videoItem, { invokeCompleteCallback(videoItem, callback, alias) }, playCallback)
-        } catch (e: Exception) {
-            invokeErrorCallback(e, callback, alias)
+        } catch (error: Exception) { invokeErrorCallback(error, callback, alias) }
+        catch (oom: OutOfMemoryError) { invokeErrorCallback(IOException("SVGA decode allocation failed", oom), callback, alias) }
+    }
+
+    private fun loadValidatedDirectory(cacheKey: String, targetSize: Pair<Int, Int>, budget: DecodeBudget.Scope): SVGAVideoEntity {
+        try {
+            return fileLocks.read(cacheKey) { validateEntity(decodeCachedDirectory(cacheKey, targetSize, budget)) }
+        } catch (error: Exception) {
+            if (!isAdmissionFailure(error)) clearCorruptCacheDirectoryIfInvalid(cacheKey, targetSize)
+            throw error
         }
     }
 
-    private fun decodeCachedDirectory(cacheKey: String, targetSize: Pair<Int, Int>): SVGAVideoEntity {
+    private fun decodeCachedDirectory(cacheKey: String, targetSize: Pair<Int, Int>, budget: DecodeBudget.Scope): SVGAVideoEntity {
         val cacheDir = SVGACache.buildCacheDir(cacheKey)
         SVGACache.touch(cacheDir)
         val binaryFile = File(cacheDir, "movie.binary")
         val jsonFile = File(cacheDir, "movie.spec")
+        val root = cacheDir.canonicalPath + File.separator
+        fun readManifest(file: File): ByteArray {
+            require(file.canonicalPath.startsWith(root)) { "SVGA manifest escapes its directory" }
+            return FileInputStream(file).use { readBounded(it, budget.limits.maxInflatedBytes, budget = budget) }
+        }
         return when {
-            binaryFile.isFile -> FileInputStream(binaryFile).use {
-                SVGAVideoEntity(MovieEntity.ADAPTER.decode(it), cacheDir,
-                    targetSize.first, targetSize.second)
-            }
-            jsonFile.isFile -> FileInputStream(jsonFile).use {
-                SVGAVideoEntity(JSONObject(it.bufferedReader(Charsets.UTF_8).readText()), cacheDir,
-                    targetSize.first, targetSize.second)
-            }
+            binaryFile.isFile -> SVGAVideoEntity(MovieEntity.ADAPTER.decode(readManifest(binaryFile)), cacheDir,
+                targetSize.first, targetSize.second, budget)
+            jsonFile.isFile -> SVGAVideoEntity(JSONObject(String(readManifest(jsonFile), Charsets.UTF_8)), cacheDir,
+                targetSize.first, targetSize.second, budget)
             else -> throw FileNotFoundException("SVGA cache has neither movie.binary nor movie.spec")
         }
     }
@@ -771,34 +800,23 @@ class SVGAParser(context: Context?) {
             fileLocks.withLock(cacheKey) {
                 val cacheDir = SVGACache.buildCacheDir(cacheKey)
                 if (!cacheDir.exists()) return@withLock
-                val rebuilt = try {
-                    decodeCachedDirectory(cacheKey, targetSize)
-                } catch (_: Exception) {
-                    SVGACache.clearDir(cacheDir.absolutePath)
-                    cacheDir.delete()
-                    return@withLock
-                }
                 try {
-                    rebuilt.validateForPlayback()
-                } catch (_: Exception) {
-                    val oom = rebuilt.decodingFailure is OutOfMemoryError
-                    rebuilt.clear()
-                    if (!oom) {
+                    DecodeBudget.open().use { budget ->
+                        validateEntity(decodeCachedDirectory(cacheKey, targetSize, budget)).clear()
+                    }
+                } catch (error: Exception) {
+                    if (!isAdmissionFailure(error)) {
                         SVGACache.clearDir(cacheDir.absolutePath)
                         cacheDir.delete()
                     }
-                    return@withLock
                 }
-                rebuilt.clear()
             }
-        } catch (_: Exception) {
-            // Best-effort cache cleanup; preserve the original decode failure.
-        }
+        } catch (_: Exception) { /* Preserve the original decode failure. */ }
     }
 
-    private fun inflate(byteArray: ByteArray, cancelled: () -> Boolean = { false }): ByteArray? {
+    private fun inflate(byteArray: ByteArray, cancelled: () -> Boolean, budget: DecodeBudget.Scope): ByteArray {
         val inflater = Inflater()
-        val maximum = decodeLimits.maxInflatedBytes
+        val maximum = budget.limits.maxInflatedBytes
         try {
             inflater.setInput(byteArray)
             val buffer = ByteArray(8192)
@@ -806,7 +824,7 @@ class SVGAParser(context: Context?) {
                 while (!inflater.finished()) {
                     if (cancelled()) throw java.util.concurrent.CancellationException()
                     val count = inflater.inflate(buffer)
-                    if (count > 0) writeBounded(output, buffer, count, maximum)
+                    if (count > 0) writeBounded(output, buffer, count, maximum, budget)
                     else if (!inflater.finished()) throw IOException("Truncated or unsupported SVGA compressed stream")
                 }
                 return output.toByteArray()
@@ -842,7 +860,7 @@ class SVGAParser(context: Context?) {
                     while (true) {
                         if (cancelled()) throw java.util.concurrent.CancellationException()
                         val zipItem = zipInputStream.nextEntry ?: break
-                        if (++entryCount > limits.maxZipEntries) throw IOException("SVGA ZIP has too many entries")
+                        if (++entryCount > limits.maxZipEntries) throw DecodeLimitException("SVGA ZIP has too many entries")
                         val allowed = !zipItem.isDirectory && !zipItem.name.contains("/") && !zipItem.name.contains("\\")
                         val file = File(stagingDir, zipItem.name)
                         val output = if (allowed) {
@@ -855,7 +873,7 @@ class SVGAParser(context: Context?) {
                                 val count = zipInputStream.read(buffer)
                                 if (count < 0) break
                                 expandedBytes += count
-                                if (expandedBytes > limits.maxInflatedBytes) throw IOException("SVGA ZIP exceeds expanded byte limit")
+                                if (expandedBytes > limits.maxInflatedBytes) throw DecodeLimitException("SVGA ZIP exceeds expanded byte limit")
                                 output?.write(buffer, 0, count)
                             }
                         } finally { output?.close() }

@@ -17,7 +17,7 @@
 
 ---
 
-> Main-branch hardening and optional SMALL/MEDIUM decode tiers are unreleased; the published Maven artifact remains 0.1.3. The historical benchmark results are unchanged.
+> Main-branch P0 reliability hardening and optional SMALL/MEDIUM decode tiers are unreleased; the published Maven artifact remains 0.1.3. The historical benchmark results are unchanged. See [P0 validation and limits](docs/P0-RELIABILITY.md).
 
 **SVGA-Next** is an independently maintained, modern Android SVGA playback and resource management library. Its rendering engine is refactored from the Apache-2.0 official `SVGAPlayer-Android` (`662d0dc`), while the resource management layer is built from scratch with explicit reference-counted ownership (`ResourceLease`), byte-sized LRU caching (`ByteSizedCache`), in-flight request coalescing, and lifecycle-aware view binding (`ManagedSvgaImageView`).
 

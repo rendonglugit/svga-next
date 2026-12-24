@@ -17,7 +17,7 @@
 
 ---
 
-> main 分支的资源治理修复与可选 SMALL/MEDIUM 采样档尚未发布到 Maven；当前已发布版本仍为 0.1.3。原始基准记录保持不变。
+> main 分支的 P0 稳定性修复与可选 SMALL/MEDIUM 采样档尚未发布到 Maven；当前已发布版本仍为 0.1.3。原始基准记录保持不变。详见 [P0 修复及验收边界](docs/P0-RELIABILITY.md)。
 
 播放内核基于 Apache-2.0 官方 `SVGAPlayer-Android`（`662d0dc`）深度重构；资源管理层独立实现共享引用租约（`ResourceLease`）、按字节计量的 LRU 缓存（`ByteSizedCache`）、并发请求合并（Request Coalescing）及 View 生命周期安全绑定（`ManagedSvgaImageView`）。
 

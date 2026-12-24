@@ -30,14 +30,37 @@ internal class SVGAAudioPlayback(
     private val streams = mutableMapOf<SVGAAudioEntity, Int>()
     private var lastFrame = -1
     private var paused = false
+    private var reverse = false
+    private var traversalStart = 0
+
+    /**
+     * Start a new traversal. Only cues starting within this range are eligible.
+     * SoundPool cannot seek or play samples backwards; reverse playback is silent.
+     */
+    @Synchronized
+    fun begin(startFrame: Int, reverse: Boolean = false) {
+        stop()
+        traversalStart = startFrame.coerceAtLeast(0)
+        lastFrame = traversalStart - 1
+        this.reverse = reverse
+    }
 
     @Synchronized
     fun onFrame(frameIndex: Int) {
-        if (paused || frameIndex == lastFrame) return
-        if (frameIndex < lastFrame) stop()
+        if (paused || reverse || frameIndex < traversalStart || frameIndex == lastFrame) return
+        // Standalone drawables may loop by moving back to an earlier frame.
+        // Views explicitly begin each iteration using their configured start frame.
+        if (frameIndex < lastFrame) begin(traversalStart)
+        val previousFrame = lastFrame
         lastFrame = frameIndex
         videoItem.audioList.forEach { audio ->
-            if (audio.startFrame == frameIndex && audio.endFrame > frameIndex) {
+            if (audio.endFrame <= frameIndex) {
+                streams.remove(audio)?.let(::stopStream)
+            } else if (audio.startFrame > previousFrame && audio.startFrame <= frameIndex &&
+                audio.endFrame > audio.startFrame
+            ) {
+                // Detect crossed cues after a delayed frame. Do not replay cues
+                // whose entire interval has already elapsed.
                 streams.remove(audio)?.let(::stopStream)
                 audio.soundID?.let { sampleId ->
                     val streamId = player.play(sampleId)
@@ -47,7 +70,6 @@ internal class SVGAAudioPlayback(
                     }
                 }
             }
-            if (audio.endFrame <= frameIndex) streams.remove(audio)?.let(::stopStream)
         }
         if (videoItem.usesSharedSoundPool && streams.isNotEmpty()) {
             SVGASoundManager.registerPlayback(this)
@@ -74,6 +96,8 @@ internal class SVGAAudioPlayback(
         streams.clear()
         lastFrame = -1
         paused = false
+        reverse = false
+        traversalStart = 0
         SVGASoundManager.unregisterPlayback(this)
     }
 

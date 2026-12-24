@@ -24,6 +24,7 @@ import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.UUID
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.ThreadPoolExecutor
@@ -362,7 +363,7 @@ class SvgaCompatTest {
 
             assertNotNull(SVGAActivitiesCache.instance.get(cacheKey))
 
-            // Second decode hits the un-suffixed legacy key directly in SVGAActivitiesCache.
+            // Second decode hits its exact sampled variant; the raw legacy accessor still works.
             parser.decodeFromInputStream(ByteArrayInputStream(svgaBytes), cacheKey, callback, closeInputStream = true)
             shadowOf(Looper.getMainLooper()).idle()
 
@@ -377,4 +378,103 @@ class SvgaCompatTest {
             executor.shutdownNow()
         }
     }
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun differentSamplingSizesNeverJoinOrHitAnotherVariant() {
+        val executor = ThreadPoolExecutor(1, 1, 0L, TimeUnit.MILLISECONDS, LinkedBlockingQueue())
+        SVGAParser.setThreadPoolExecutor(executor)
+        val gate = CountDownLatch(1)
+        try {
+            // Keep every distinct decode queued until all variants and joins are
+            // submitted, so this checks coalescing and immutable request settings.
+            executor.execute { check(gate.await(5, TimeUnit.SECONDS)) }
+            val image = Bitmap.createBitmap(128, 64, Bitmap.Config.ARGB_8888)
+            val png = ByteArrayOutputStream().use {
+                image.eraseColor(Color.BLUE)
+                image.compress(Bitmap.CompressFormat.PNG, 100, it)
+                it.toByteArray().toByteString()
+            }
+            image.recycle()
+            val movie = MovieEntity.Builder()
+                .version("2.0")
+                .params(MovieParams.Builder().viewBoxWidth(128f).viewBoxHeight(64f).fps(20).frames(10).build())
+                .images(mapOf("img" to png))
+                .build()
+            val bytes = ByteArrayOutputStream().use { out ->
+                DeflaterOutputStream(out).use { it.write(MovieEntity.ADAPTER.encode(movie)) }
+                out.toByteArray()
+            }
+            val key = "sample-variants-${UUID.randomUUID()}"
+            val parser = SVGAParser(context)
+            val secondParser = SVGAParser(context)
+            val results = mutableMapOf<String, SVGAVideoEntity>()
+            val errors = mutableListOf<String>()
+
+            fun submit(label: String, selected: SVGAParser, width: Int, height: Int, skipInput: Boolean = false) {
+                selected.setFrameSize(width, height)
+                val input = if (skipInput) {
+                    object : ByteArrayInputStream(bytes) {
+                        override fun read(b: ByteArray, off: Int, len: Int): Int {
+                            throw AssertionError("Shared request unexpectedly read its input: $label")
+                        }
+                    }
+                } else ByteArrayInputStream(bytes)
+                selected.decodeFromInputStream(input, key, object : SVGAParser.ParseCompletion {
+                    override fun onComplete(videoItem: SVGAVideoEntity) {
+                        results[label] = videoItem
+                    }
+                    override fun onError() { errors += label }
+                }, closeInputStream = true)
+            }
+
+            submit("small", parser, 64, 32)
+            submit("original", parser, 0, 0)
+            submit("tiny", parser, 32, 16)
+            submit("smallJoin", secondParser, 64, 32, skipInput = true)
+            // A non-positive dimension also disables sampling in the core decoder.
+            submit("originalJoin", secondParser, 0, 100, skipInput = true)
+            gate.countDown()
+            executor.submit {}.get(5, TimeUnit.SECONDS)
+            shadowOf(Looper.getMainLooper()).idle()
+
+            assertTrue(errors.isEmpty())
+            assertEquals(5, results.size)
+            val small = results.getValue("small")
+            val original = results.getValue("original")
+            val tiny = results.getValue("tiny")
+            assertEquals(64, small.bitmaps.getValue("img").width)
+            assertEquals(128, original.bitmaps.getValue("img").width)
+            assertEquals(32, tiny.bitmaps.getValue("img").width)
+            assertNotSame(small, original)
+            assertNotSame(tiny, small)
+            assertSame(small, results["smallJoin"])
+            assertSame(original, results["originalJoin"])
+
+            // Subsequent cache hits select exact dimensions, even after another
+            // parser uses a different variant. The legacy accessor prefers original.
+            submit("tinyHit", parser, 32, 16, skipInput = true)
+            submit("originalHit", parser, 0, 0, skipInput = true)
+            submit("smallHit", secondParser, 64, 32, skipInput = true)
+            shadowOf(Looper.getMainLooper()).idle()
+            assertTrue(errors.isEmpty())
+            assertSame(tiny, results["tinyHit"])
+            assertSame(original, results["originalHit"])
+            assertSame(small, results["smallHit"])
+            val cache = SVGAActivitiesCache.instance
+            assertEquals(3, cache.stats().entryCount)
+            assertSame(original, cache.get(key))
+            cache.acquire(key)!!.use { assertSame(original, it.value) }
+            cache.remove(key)
+            assertNull(cache.get(key))
+            assertEquals(0, cache.stats().entryCount)
+            assertTrue(original.isReleased)
+            assertTrue(small.isReleased)
+            assertTrue(tiny.isReleased)
+        } finally {
+            gate.countDown()
+            SVGAParser.setThreadPoolExecutor(Executors.newFixedThreadPool(4) as ThreadPoolExecutor)
+            executor.shutdownNow()
+        }
+    }
+
 }

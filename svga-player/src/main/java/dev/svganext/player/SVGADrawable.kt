@@ -41,6 +41,9 @@ open class SVGADrawable internal constructor(
 
     var scaleType: ImageView.ScaleType = ImageView.ScaleType.MATRIX
 
+    private var viewDrivenAudio = false
+    private var drawAudioEnabled = true
+
     private val drawer = SVGACanvasDrawer(videoItem, dynamicItem, audioPlayback)
 
     /** Rendering preference belongs to this drawable, rather than to a cached shared entity. */
@@ -55,7 +58,7 @@ open class SVGADrawable internal constructor(
         if (cleared) {
             return
         }
-        drawer.drawFrame(canvas, currentFrame, scaleType)
+        drawer.drawFrame(canvas, currentFrame, scaleType, playAudio = !viewDrivenAudio && drawAudioEnabled, recordHitAreas = true)
     }
 
     /**
@@ -74,7 +77,19 @@ open class SVGADrawable internal constructor(
         scaleType: ImageView.ScaleType = this.scaleType,
         playAudio: Boolean = false
     ) {
-        drawer.drawFrame(canvas, frameIndex, scaleType, playAudio)
+        drawer.drawFrame(canvas, frameIndex, scaleType, playAudio, recordHitAreas = false)
+    }
+
+    internal fun hitTest(x: Float, y: Float): String? = if (cleared) null else drawer.hitTest(x, y)
+
+    /** A View drives audio from its animator, not from arbitrary redraws. */
+    internal fun beginViewPlayback(startFrame: Int, reverse: Boolean) {
+        viewDrivenAudio = true
+        audioPlayback.begin(startFrame, reverse)
+    }
+
+    internal fun advanceViewPlayback(frame: Int) {
+        audioPlayback.onFrame(frame)
     }
 
     override fun setAlpha(alpha: Int) {
@@ -90,14 +105,17 @@ open class SVGADrawable internal constructor(
     }
 
     fun resume() {
+        drawAudioEnabled = true
         audioPlayback.resume()
     }
 
     fun pause() {
+        drawAudioEnabled = false
         audioPlayback.pause()
     }
 
     fun stop() {
+        drawAudioEnabled = false
         audioPlayback.stop()
     }
 

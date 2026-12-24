@@ -156,6 +156,20 @@ class ByteSizedCacheTest {
         assertEquals(1, c.disposed.get())
     }
 
+    @Test fun keysSnapshotIsDetachedAndDoesNotAcquireOrChangeRecency() {
+        val cache = cache(6)
+        val a = Value(3)
+        cache.putAndAcquire("a", a).close()
+        cache.putAndAcquire("b", Value(3)).close()
+        val snapshot = cache.keysSnapshot()
+        assertEquals(listOf("a", "b"), snapshot)
+        cache.putAndAcquire("c", Value(3)).close()
+        assertEquals(listOf("a", "b"), snapshot)
+        assertEquals(listOf("b", "c"), cache.keysSnapshot())
+        assertEquals(1, a.disposed.get())
+        cache.close()
+    }
+
     @Test fun cacheOnlyOversizedDoesNotStealOwnership() {
         val cache = cache(2)
         val v = Value(3)

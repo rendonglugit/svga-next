@@ -4,6 +4,9 @@ import android.animation.Animator
 import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.content.Context
+import android.graphics.Matrix
+import android.graphics.drawable.Drawable
+import android.os.Looper
 import android.os.Build
 import android.provider.Settings
 import android.util.AttributeSet
@@ -56,6 +59,10 @@ open class SVGAImageView @JvmOverloads constructor(
     private val mAnimatorUpdateListener = AnimatorUpdateListener(this)
     private var mStartFrame = 0
     private var mEndFrame = 0
+    private var mReverse = false
+    private var playbackGeneration = 0L
+    private var audioVisible = false
+    private var audioTemporarilyDetached = false
 
     init {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.JELLY_BEAN_MR2) {
@@ -121,6 +128,8 @@ open class SVGAImageView @JvmOverloads constructor(
             getSVGADrawable()?.scaleType = scaleType
             if (mAutoPlay) {
                 startAnimation()
+            } else {
+                showFrameWithoutAnimation(0)
             }
         }
     }
@@ -140,7 +149,7 @@ open class SVGAImageView @JvmOverloads constructor(
         startAnimation(range, reverse)
     }
 
-    private fun play(range: SVGARange?, reverse: Boolean) {
+    private fun play(range: SVGARange?, reverse: Boolean, initialFrame: Int? = null) {
         val drawable = getSVGADrawable() ?: return
         val videoItem = drawable.videoItem
         if (videoItem.FPS <= 0 || videoItem.frames <= 0 || (range != null && range.length <= 0)) {
@@ -150,7 +159,12 @@ open class SVGAImageView @JvmOverloads constructor(
         mStartFrame = (range?.location ?: 0).coerceIn(0, videoItem.frames - 1)
         val requestedLength = range?.length?.toLong() ?: videoItem.frames.toLong()
         mEndFrame = minOf(videoItem.frames - 1L, mStartFrame.toLong() + requestedLength - 1).toInt()
+        mReverse = reverse
+        val generation = playbackGeneration
+        val start = initialFrame?.coerceIn(mStartFrame, mEndFrame)
+            ?: if (reverse) mEndFrame else mStartFrame
         setupDrawable()
+        drawable.currentFrame = start
         val scale = generateScale()
         if (scale == 0.0) {
             // Honor disabled system animations without changing the host's global setting.
@@ -158,7 +172,7 @@ open class SVGAImageView @JvmOverloads constructor(
             drawable.currentFrame = if (reverse) mStartFrame else mEndFrame
             val callback = callback
             callback?.onStep(drawable.currentFrame, (drawable.currentFrame + 1.0) / videoItem.frames)
-            callback?.onFinished()
+            if (playbackGeneration == generation && getSVGADrawable() === drawable) callback?.onFinished()
             return
         }
         val frameCount = (mEndFrame.toLong() - mStartFrame + 1L).coerceAtLeast(1L)
@@ -171,6 +185,15 @@ open class SVGAImageView @JvmOverloads constructor(
         animator.addUpdateListener(mAnimatorUpdateListener)
         animator.addListener(mAnimatorListener)
         mAnimator = animator
+        audioVisible = canPlayViewAudio()
+        drawable.beginViewPlayback(start, reverse)
+        if (initialFrame != null) {
+            val offset = (start.toLong() - mStartFrame).coerceIn(0L, frameCount - 1L)
+            val fraction = offset.toDouble() / frameCount.toDouble()
+            // Set the initial playhead BEFORE start: no frame-zero audio on seeks.
+            animator.currentPlayTime = kotlin.math.ceil(fraction * animator.duration).toLong().coerceIn(0L, animator.duration)
+            if (mAnimator !== animator) return // onStep may synchronously replace this playback.
+        }
         if (reverse) animator.reverse() else animator.start()
     }
 
@@ -178,6 +201,16 @@ open class SVGAImageView @JvmOverloads constructor(
         val drawable = getSVGADrawable() ?: return
         drawable.cleared = false
         drawable.scaleType = scaleType
+    }
+
+    /** Displays a static frame without ticking the animator or starting audio. */
+    protected fun showFrameWithoutAnimation(frame: Int) {
+        checkPlaybackThread()
+        val drawable = getSVGADrawable() ?: return
+        if (drawable.videoItem.frames <= 0) return
+        drawable.stop()
+        setupDrawable()
+        drawable.currentFrame = frame.coerceIn(0, drawable.videoItem.frames - 1)
     }
 
     private fun getSVGADrawable(): SVGADrawable? {
@@ -199,16 +232,36 @@ open class SVGAImageView @JvmOverloads constructor(
     }
 
     private fun onAnimatorUpdate(animator: ValueAnimator?) {
+        if (animator == null || mAnimator !== animator) return
         val drawable = getSVGADrawable() ?: return
-        val progress = (animator?.animatedValue as? Float)?.toDouble()?.coerceIn(0.0, 1.0) ?: return
+        val progress = (animator.animatedValue as? Float)?.toDouble()?.coerceIn(0.0, 1.0) ?: return
         val frameCount = (mEndFrame.toLong() - mStartFrame + 1L).coerceAtLeast(1L)
         val frame = minOf(mEndFrame.toLong(), mStartFrame.toLong() + (progress * frameCount).toLong()).toInt()
         drawable.currentFrame = frame
+        if (canPlayViewAudio()) {
+            if (!audioVisible) {
+                // Visibility resumed mid-traversal: do not play cues from the
+                // interval where this View could not be seen.
+                drawable.beginViewPlayback(frame, mReverse)
+                audioVisible = true
+            }
+            drawable.advanceViewPlayback(frame)
+        } else {
+            suspendViewAudio()
+        }
         val percentage = (drawable.currentFrame + 1).toDouble() / drawable.videoItem.frames.toDouble()
         callback?.onStep(drawable.currentFrame, percentage)
     }
 
+    private fun onAnimationRepeat(animation: Animator) {
+        if (mAnimator !== animation) return
+        getSVGADrawable()?.beginViewPlayback(if (mReverse) mEndFrame else mStartFrame, mReverse)
+        audioVisible = canPlayViewAudio()
+        callback?.onRepeat()
+    }
+
     private fun onAnimationEnd(animation: Animator?) {
+        if (mAnimator !== animation) return
         isAnimating = false
         stopAnimation()
         val drawable = getSVGADrawable()
@@ -246,6 +299,9 @@ open class SVGAImageView @JvmOverloads constructor(
     }
 
     fun stopAnimation(clear: Boolean) {
+        checkPlaybackThread()
+        playbackGeneration++
+        audioVisible = false
         val animator = mAnimator
         mAnimator = null
         animator?.removeAllListeners()
@@ -254,6 +310,17 @@ open class SVGAImageView @JvmOverloads constructor(
         isAnimating = false
         getSVGADrawable()?.stop()
         getSVGADrawable()?.cleared = clear
+    }
+
+    override fun setImageDrawable(drawable: Drawable?) {
+        // ImageView callers can replace an active Drawable directly. End the old
+        // traversal before dropping it; its streams must never follow the new image.
+        val previous = this.drawable
+        if (previous !== drawable && (previous is SVGADrawable || mAnimator != null)) {
+            stopAnimation(false)
+            (previous as? SVGADrawable)?.clear()
+        }
+        super.setImageDrawable(drawable)
     }
 
     open fun setVideoItem(videoItem: SVGAVideoEntity?) {
@@ -268,23 +335,22 @@ open class SVGAImageView @JvmOverloads constructor(
             val drawable = SVGADrawable(videoItem, dynamicItem ?: SVGADynamicEntity())
             drawable.antiAlias = mAntiAlias
             drawable.cleared = true
+            drawable.stop() // A newly installed item is not yet playing.
             setImageDrawable(drawable)
         }
     }
 
     fun stepToFrame(frame: Int, andPlay: Boolean) {
-        pauseAnimation()
-        val drawable = getSVGADrawable() ?: return
-        drawable.currentFrame = frame
-        if (andPlay) {
-            startAnimation()
-            mAnimator?.let {
-                val frameCount = (mEndFrame.toLong() - mStartFrame + 1L).coerceAtLeast(1L)
-                val offset = (frame.toLong() - mStartFrame).coerceIn(0L, frameCount - 1L)
-                val fraction = offset.toDouble() / frameCount.toDouble()
-                it.currentPlayTime = kotlin.math.ceil(fraction * it.duration).toLong().coerceIn(0L, it.duration)
-            }
-        }
+        checkPlaybackThread()
+        val original = getSVGADrawable()
+        stopAnimation(false)
+        val generation = playbackGeneration
+        callback?.onPause()
+        // A host callback can replace or clear the View synchronously.
+        if (original == null || getSVGADrawable() !== original || playbackGeneration != generation) return
+        if (original.videoItem.frames <= 0) return
+        val target = frame.coerceIn(0, original.videoItem.frames - 1)
+        if (andPlay) play(null, false, target) else showFrameWithoutAnimation(target)
     }
 
     fun stepToPercentage(percentage: Double, andPlay: Boolean) {
@@ -306,8 +372,11 @@ open class SVGAImageView @JvmOverloads constructor(
             return super.onTouchEvent(event)
         }
         val drawable = getSVGADrawable() ?: return super.onTouchEvent(event)
-        for ((key, value) in drawable.dynamicItem.mClickMap) {
-            if (event.x >= value[0] && event.x <= value[2] && event.y >= value[1] && event.y <= value[3]) {
+        val inverse = Matrix()
+        if (imageMatrix.invert(inverse)) {
+            val point = floatArrayOf(event.x - paddingLeft, event.y - paddingTop)
+            inverse.mapPoints(point)
+            drawable.hitTest(point[0], point[1])?.let { key ->
                 mItemClickAreaListener?.let {
                     it.onClick(key)
                     return true
@@ -318,9 +387,44 @@ open class SVGAImageView @JvmOverloads constructor(
         return super.onTouchEvent(event)
     }
 
+    private fun checkPlaybackThread() {
+        check(Looper.myLooper() == Looper.getMainLooper()) { "View playback must occur on the main thread" }
+    }
+
+    private fun canPlayViewAudio() = !audioTemporarilyDetached && isAttachedToWindow &&
+        isShown && windowVisibility == View.VISIBLE
+
+    private fun suspendViewAudio() {
+        if (!audioVisible) return
+        audioVisible = false
+        getSVGADrawable()?.stop()
+    }
+
+    override fun onVisibilityChanged(changedView: View, visibility: Int) {
+        super.onVisibilityChanged(changedView, visibility)
+        if (!canPlayViewAudio()) suspendViewAudio()
+    }
+
+    override fun onWindowVisibilityChanged(visibility: Int) {
+        super.onWindowVisibilityChanged(visibility)
+        if (!canPlayViewAudio()) suspendViewAudio()
+    }
+
+    override fun onStartTemporaryDetach() {
+        audioTemporarilyDetached = true
+        suspendViewAudio()
+        super.onStartTemporaryDetach()
+    }
+
+    override fun onFinishTemporaryDetach() {
+        super.onFinishTemporaryDetach()
+        audioTemporarilyDetached = false
+    }
+
     protected open fun handlesDetachPlayback(): Boolean = false
 
     override fun onDetachedFromWindow() {
+        suspendViewAudio()
         super.onDetachedFromWindow()
         if (handlesDetachPlayback()) return
         stopAnimation(clearsAfterDetached)
@@ -333,7 +437,7 @@ open class SVGAImageView @JvmOverloads constructor(
         private val weakReference = WeakReference<SVGAImageView>(view)
 
         override fun onAnimationRepeat(animation: Animator) {
-            weakReference.get()?.callback?.onRepeat()
+            weakReference.get()?.onAnimationRepeat(animation)
         }
 
         override fun onAnimationEnd(animation: Animator) {
@@ -341,11 +445,11 @@ open class SVGAImageView @JvmOverloads constructor(
         }
 
         override fun onAnimationCancel(animation: Animator) {
-            weakReference.get()?.isAnimating = false
+            weakReference.get()?.let { if (it.mAnimator === animation) it.isAnimating = false }
         }
 
         override fun onAnimationStart(animation: Animator) {
-            weakReference.get()?.isAnimating = true
+            weakReference.get()?.let { if (it.mAnimator === animation) it.isAnimating = true }
         }
     } // end of AnimatorListener
 

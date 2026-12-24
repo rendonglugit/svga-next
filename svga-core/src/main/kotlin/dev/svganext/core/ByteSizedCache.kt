@@ -208,6 +208,10 @@ class ByteSizedCache<K : Any, V : Any>(
         closeAll(retired)
     }
 
+    /** Snapshot of current cache-owned keys in least- to most-recently-used order.
+     * This does not acquire resources, affect recency, or include evicted client leases. */
+    fun keysSnapshot(): List<K> = synchronized(lock) { entries.keys.toList() }
+
     fun stats(): CacheStats = synchronized(lock) {
         CacheStats(cachedBytes, maxBytes, entries.size)
     }

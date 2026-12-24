@@ -20,7 +20,40 @@ import java.util.concurrent.ThreadPoolExecutor
  * while retaining exact upstream callback signatures and error dispatching.
  */
 class SVGAParser(context: Context?) {
-    private val coreParser = CoreParser(context)
+    private val settingsLock = Any()
+    private var application = context?.applicationContext
+    private var frameWidth = 0
+    private var frameHeight = 0
+    private var downloader = CoreParser.FileDownloader()
+
+    init {
+        SVGACache.onCreate(context)
+    }
+
+    // Capture all parser settings before checking the entity cache or joining a
+    // flight. A concurrent setFrameSize must not make the actual decoder use a
+    // different size than the cache key. Construct a CoreParser only on misses
+    // and give it those captured dimensions for the lifetime of that request.
+    private class RequestSettings(
+        val application: Context?,
+        val width: Int,
+        val height: Int,
+        val downloader: CoreParser.FileDownloader,
+        val noCache: Boolean,
+    ) {
+        val defaultDownloader = downloader.javaClass == CoreParser.FileDownloader::class.java
+        fun key(source: String) = CompatCacheKey(source, width, height)
+        fun parser() = CoreParser(application).apply {
+            setFrameSize(width, height)
+            fileDownloader = if (defaultDownloader) {
+                CoreParser.FileDownloader().also { it.noCache = this@RequestSettings.noCache }
+            } else downloader
+        }
+    }
+
+    private fun requestSettings(): RequestSettings = synchronized(settingsLock) {
+        RequestSettings(application, frameWidth, frameHeight, downloader, downloader.noCache)
+    }
 
     interface ParseCompletion {
         fun onComplete(videoItem: SVGAVideoEntity)
@@ -36,15 +69,23 @@ class SVGAParser(context: Context?) {
     open class FileDownloader : CoreParser.FileDownloader()
 
     var fileDownloader: CoreParser.FileDownloader
-        get() = coreParser.fileDownloader
-        set(value) { coreParser.fileDownloader = value }
+        get() = synchronized(settingsLock) { downloader }
+        set(value) { synchronized(settingsLock) { downloader = value } }
 
     fun init(context: Context) {
-        coreParser.init(context)
+        val app = context.applicationContext
+        SVGACache.onCreate(app)
+        synchronized(settingsLock) { application = app }
     }
 
     fun setFrameSize(frameWidth: Int, frameHeight: Int) {
-        coreParser.setFrameSize(frameWidth, frameHeight)
+        synchronized(settingsLock) {
+            // The core decoder only samples when both dimensions are positive;
+            // collapse all disabled sampling settings to the original identity.
+            val enabled = frameWidth > 0 && frameHeight > 0
+            this.frameWidth = if (enabled) frameWidth else 0
+            this.frameHeight = if (enabled) frameHeight else 0
+        }
     }
 
     @JvmOverloads
@@ -56,8 +97,9 @@ class SVGAParser(context: Context?) {
         needCache: Boolean = true,
     ) {
         val cacheKey = SVGACache.buildCacheKey("assets://$name")
-        loadCached(cacheKey, callback, playCallback, alias, needCache) { completion, play ->
-            coreParser.decodeFromAssetsCancellable(name, completion, play)
+        val settings = requestSettings()
+        loadCached(settings.key(cacheKey), callback, playCallback, alias, needCache) { completion, play ->
+            settings.parser().decodeFromAssetsCancellable(name, completion, play)
         }
     }
 
@@ -71,9 +113,10 @@ class SVGAParser(context: Context?) {
     ): (() -> Unit)? {
         val cacheKey = SVGACache.buildCacheKey(url)
         // Custom downloaders may serve different bytes for the same URL.
-        val share = needCache && fileDownloader.javaClass == CoreParser.FileDownloader::class.java && !fileDownloader.noCache
-        return loadCached(cacheKey, callback, playCallback, alias, share) { completion, play ->
-            coreParser.decodeFromURL(url, completion, play)
+        val settings = requestSettings()
+        val share = needCache && settings.defaultDownloader && !settings.noCache
+        return loadCached(settings.key(cacheKey), callback, playCallback, alias, share) { completion, play ->
+            settings.parser().decodeFromURL(url, completion, play)
         }
     }
 
@@ -86,8 +129,9 @@ class SVGAParser(context: Context?) {
         needCache: Boolean = true,
     ) {
         val cacheKey = SVGACache.buildCacheKey("file:${runCatching { file.canonicalPath }.getOrDefault(file.absolutePath)}:${file.length()}:${file.lastModified()}")
-        loadCached(cacheKey, callback, playCallback, alias, needCache) { completion, play ->
-            coreParser.decodeFromFileCancellable(file, completion, play)
+        val settings = requestSettings()
+        loadCached(settings.key(cacheKey), callback, playCallback, alias, needCache) { completion, play ->
+            settings.parser().decodeFromFileCancellable(file, completion, play)
         }
     }
 
@@ -102,10 +146,11 @@ class SVGAParser(context: Context?) {
         needCache: Boolean = true,
         frequence: Int = 0,
     ) {
-        loadCached(cacheKey, callback, playCallback, alias, needCache, onSkipped = {
+        val settings = requestSettings()
+        loadCached(settings.key(cacheKey), callback, playCallback, alias, needCache, onSkipped = {
             if (closeInputStream) try { inputStream.close() } catch (_: Exception) {}
         }) { completion, play ->
-            coreParser.decodeFromInputStream(inputStream, cacheKey, completion, closeInputStream, play, alias)
+            settings.parser().decodeFromInputStream(inputStream, cacheKey, completion, closeInputStream, play, alias)
             null
         }
     }
@@ -118,8 +163,9 @@ class SVGAParser(context: Context?) {
         alias: String? = null,
         needCache: Boolean = true,
     ) {
-        loadCached(cacheKey, callback, playCallback, alias, needCache) { completion, play ->
-            coreParser.decodeFromSVGAFileCacheKey(cacheKey, completion, play, alias)
+        val settings = requestSettings()
+        loadCached(settings.key(cacheKey), callback, playCallback, alias, needCache) { completion, play ->
+            settings.parser().decodeFromSVGAFileCacheKey(cacheKey, completion, play, alias)
             null
         }
     }
@@ -141,7 +187,7 @@ class SVGAParser(context: Context?) {
      * downloader, needCache=false, or PlayCallback intentionally decode separately.
      */
     private fun loadCached(
-        key: String,
+        key: CompatCacheKey,
         callback: ParseCompletion?,
         playCallback: PlayCallback?,
         alias: String?,
@@ -149,7 +195,7 @@ class SVGAParser(context: Context?) {
         onSkipped: () -> Unit = {},
         start: (CoreParser.ParseCompletion?, CoreParser.PlayCallback?) -> (() -> Unit)?,
     ): (() -> Unit)? {
-        val share = callback != null && needCache && key.isNotEmpty() && playCallback == null
+        val share = callback != null && needCache && key.source.isNotEmpty() && playCallback == null
         if (!share || callback == null) {
             val completion = callback?.let { listener ->
                 object : CoreParser.ParseCompletion {
@@ -283,7 +329,7 @@ class SVGAParser(context: Context?) {
     }
 
     companion object {
-        private val flights = HashMap<String, Flight>()
+        private val flights = HashMap<CompatCacheKey, Flight>()
         private var mShareParser = SVGAParser(null)
 
         @JvmStatic

@@ -149,14 +149,29 @@ open class SVGAVideoEntity {
 
     constructor(json: JSONObject, cacheDir: File) : this(json, cacheDir, 0, 0)
 
-    constructor(json: JSONObject, cacheDir: File, frameWidth: Int, frameHeight: Int) {
+    constructor(json: JSONObject, cacheDir: File, frameWidth: Int, frameHeight: Int) :
+        this(json, cacheDir, frameWidth, frameHeight, null)
+
+    internal constructor(json: JSONObject, cacheDir: File, frameWidth: Int, frameHeight: Int, budget: DecodeBudget.Scope?) {
         mFrameWidth = frameWidth
         mFrameHeight = frameHeight
         mCacheDir = cacheDir
         val movieJsonObject = json.optJSONObject("movie") ?: return
         setupByJson(movieJsonObject)
         try {
-            parserImages(json)
+            fun parse(scope: DecodeBudget.Scope) {
+                val sprites = json.optJSONArray("sprites")
+                for (i in 0 until (sprites?.length() ?: 0)) {
+                    val records = sprites?.optJSONObject(i)?.optJSONArray("frames")
+                    scope.reserve(128L + 160L * (records?.length() ?: 0))
+                    for (j in 0 until (records?.length() ?: 0)) {
+                        scope.reserve(256L * (records?.optJSONObject(j)?.optJSONArray("shapes")?.length() ?: 0))
+                    }
+                }
+                parserImages(json, scope)
+                if (decodingFailure == null) resetSprites(json)
+            }
+            if (budget == null) DecodeBudget.open().use(::parse) else parse(budget)
         } catch (e: Exception) {
             decodingFailure = e
             e.printStackTrace()
@@ -164,7 +179,6 @@ open class SVGAVideoEntity {
             decodingFailure = e
             e.printStackTrace()
         }
-        resetSprites(json)
     }
 
     private fun setupByJson(movieObject: JSONObject) {
@@ -179,14 +193,24 @@ open class SVGAVideoEntity {
 
     constructor(entity: MovieEntity, cacheDir: File) : this(entity, cacheDir, 0, 0)
 
-    constructor(entity: MovieEntity, cacheDir: File, frameWidth: Int, frameHeight: Int) {
+    constructor(entity: MovieEntity, cacheDir: File, frameWidth: Int, frameHeight: Int) :
+        this(entity, cacheDir, frameWidth, frameHeight, null)
+
+    internal constructor(entity: MovieEntity, cacheDir: File, frameWidth: Int, frameHeight: Int, budget: DecodeBudget.Scope?) {
         this.mFrameWidth = frameWidth
         this.mFrameHeight = frameHeight
         this.mCacheDir = cacheDir
         this.movieItem = entity
         entity.params?.let(this::setupByMovie)
         try {
-            parserImages(entity)
+            fun parse(scope: DecodeBudget.Scope) {
+                entity.sprites.forEach { sprite ->
+                    scope.reserve(128L + 160L * sprite.frames.size + 256L * sprite.frames.sumOf { it.shapes.size.toLong() })
+                }
+                parserImages(entity, scope)
+                if (decodingFailure == null) resetSprites(entity)
+            }
+            if (budget == null) DecodeBudget.open().use(::parse) else parse(budget)
         } catch (e: Exception) {
             decodingFailure = e
             e.printStackTrace()
@@ -194,7 +218,6 @@ open class SVGAVideoEntity {
             decodingFailure = e
             e.printStackTrace()
         }
-        resetSprites(entity)
     }
 
     private fun setupByMovie(movieParams: MovieParams) {
@@ -238,7 +261,7 @@ open class SVGAVideoEntity {
         callback?.invoke()
     }
 
-    private fun parserImages(json: JSONObject) {
+    private fun parserImages(json: JSONObject, budget: DecodeBudget.Scope) {
         val imgJson = json.optJSONObject("images") ?: return
         imgJson.keys().forEach { imgKey ->
             val filePath = generateBitmapFilePath(imgJson[imgKey].toString(), imgKey)
@@ -247,7 +270,7 @@ open class SVGAVideoEntity {
                 return@forEach
             }
             val bitmapKey = imgKey.replace(".matte", "")
-            val bitmap = createBitmap(filePath)
+            val bitmap = createBitmap(filePath, budget)
             if (bitmap != null) {
                 imageMap[bitmapKey] = bitmap
             } else decodingFailure = IOException("SVGA image $imgKey could not be decoded")
@@ -255,28 +278,34 @@ open class SVGAVideoEntity {
     }
 
     private fun generateBitmapFilePath(imgName: String, imgKey: String): String {
-        val path = mCacheDir.absolutePath + "/" + imgName
-        val path1 = "$path.png"
-        val path2 = mCacheDir.absolutePath + "/" + imgKey + ".png"
-
-        return when {
-            File(path).exists() -> path
-            File(path1).exists() -> path1
-            File(path2).exists() -> path2
-            else -> ""
-        }
+        // Both the declared filename and the fallback key originate in the movie.
+        // Never follow a path or symlink outside this material's own directory.
+        val root = mCacheDir.canonicalFile
+        return sequenceOf(imgName, "$imgName.png", "$imgKey.png")
+            .mapNotNull { name ->
+                if (name.isBlank() || File(name).isAbsolute || name.contains('\\') ||
+                    name.split('/').any { it == ".." }) return@mapNotNull null
+                try {
+                    File(root, name).canonicalFile.takeIf {
+                        it.path.startsWith(root.path + File.separator) && it.isFile
+                    }
+                } catch (_: IOException) { null }
+                catch (_: IllegalArgumentException) { null }
+            }.firstOrNull()?.path.orEmpty()
     }
 
-    private fun createBitmap(filePath: String): Bitmap? {
-        return SVGABitmapFileDecoder.decodeBitmapFrom(filePath, mFrameWidth, mFrameHeight)
+    private fun createBitmap(filePath: String, budget: DecodeBudget.Scope): Bitmap? {
+        if (filePath.isEmpty()) return null
+        return SVGABitmapFileDecoder.decodeBitmapFrom(filePath, mFrameWidth, mFrameHeight, budget)
     }
 
-    private fun parserImages(obj: MovieEntity) {
+    private fun parserImages(obj: MovieEntity, budget: DecodeBudget.Scope) {
         obj.images?.entries?.forEach { entry ->
             if (isAudioData(entry.value)) return@forEach
+            budget.reserve(entry.value.size.toLong())
             val bitmap = SVGABitmapByteArrayDecoder.decodeBitmapFrom(
-                entry.value.toByteArray(), mFrameWidth, mFrameHeight
-            ) ?: createBitmap(generateBitmapFilePath(entry.value.utf8(), entry.key))
+                entry.value.toByteArray(), mFrameWidth, mFrameHeight, budget
+            ) ?: createBitmap(generateBitmapFilePath(entry.value.utf8(), entry.key), budget)
             if (bitmap != null) imageMap[entry.key] = bitmap
             else decodingFailure = IOException("SVGA image ${entry.key} could not be decoded")
         }
@@ -355,6 +384,7 @@ open class SVGAVideoEntity {
                     val length = input.channel.size()
                     val offset = (item.startTime.toDouble() / item.totalTime * length).toLong()
                     synchronized(preparationLock) {
+                        if (released) return
                         val id = if (usesSharedSoundPool) {
                             SVGASoundManager.load(
                                 callBack = object : SVGASoundManager.SVGASoundCallBack {

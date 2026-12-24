@@ -30,6 +30,41 @@ internal class SVGACanvasDrawer(
 
     private var beginIndexList: Array<Boolean>? = null
     private var endIndexList: Array<Boolean>? = null
+    private class HitArea {
+        var key: String = ""
+        val inverse = Matrix()
+        var width = 0f
+        var height = 0f
+    }
+    private val hitAreas = ArrayList<HitArea>()
+    private var hitAreaCount = 0
+    private var hitVersion = -1L
+    private val clickRect = RectF()
+    private val clickPoint = FloatArray(2)
+    private val clickKeysThisFrame = ArrayList<String>()
+    private fun finishClickBounds() {
+        // Keep arrays for keys that remain visible; retire absent keys so old
+        // hit regions cannot survive empty frames. This avoids allocating
+        // one new IntArray for every registered layer on every animation frame.
+        dynamicItem.mClickMap.keys.retainAll(clickKeysThisFrame)
+    }
+
+    /** Exact transformed image rectangle hit, in this drawable's canvas coordinates.
+     * Does not promise pixel-accurate matte/clip-path/transparent-image hit testing. */
+    internal fun hitTest(x: Float, y: Float): String? {
+        if (hitVersion != dynamicItem.clickVersion || !x.isFinite() || !y.isFinite()) return null
+        for (index in hitAreaCount - 1 downTo 0) {
+            val area = hitAreas[index]
+            if (dynamicItem.dynamicHidden[area.key] == true ||
+                !dynamicItem.dynamicIClickArea.containsKey(area.key)) continue
+            clickPoint[0] = x
+            clickPoint[1] = y
+            area.inverse.mapPoints(clickPoint)
+            if (clickPoint[0] >= 0f && clickPoint[0] <= area.width &&
+                clickPoint[1] >= 0f && clickPoint[1] <= area.height) return area.key
+        }
+        return null
+    }
 
     override fun drawFrame(canvas: Canvas, frameIndex: Int, scaleType: ImageView.ScaleType) {
         drawFrame(canvas, frameIndex, scaleType, playAudio = true)
@@ -40,18 +75,28 @@ internal class SVGACanvasDrawer(
         textShaderCache.clear()
         lastTextVersion = -1L
         sharedValues.resetMatteBuffer()
+        hitAreaCount = 0
+        hitAreas.clear()
+        hitVersion = -1
+        dynamicItem.mClickMap.clear()
     }
 
-    fun drawFrame(canvas: Canvas, frameIndex: Int, scaleType: ImageView.ScaleType, playAudio: Boolean) {
+    fun drawFrame(canvas: Canvas, frameIndex: Int, scaleType: ImageView.ScaleType, playAudio: Boolean,
+                  recordHitAreas: Boolean = true) {
+        clickKeysThisFrame.clear()
+        if (recordHitAreas) {
+            hitAreaCount = 0
+            hitVersion = dynamicItem.clickVersion
+        }
         super.drawFrame(canvas, frameIndex, scaleType)
         if (playAudio) {
             audioPlayback.onFrame(frameIndex)
         }
-        if (canvas.width <= 0 || canvas.height <= 0) return
+        if (canvas.width <= 0 || canvas.height <= 0) { finishClickBounds(); return }
         this.pathCache.onSizeChanged(canvas)
         val sprites = requestFrameSprites(frameIndex)
         // Filter null sprites
-        if (sprites.count() <= 0) return
+        if (sprites.count() <= 0) { finishClickBounds(); return }
         var matteSprites: HashMap<String, SVGADrawerSprite>? = null
         var saveID = -1
         beginIndexList = null
@@ -71,7 +116,7 @@ internal class SVGACanvasDrawer(
                 /// No matte layer included or VERSION Unsopport matte
                 if (!hasMatteLayer || Build.VERSION.SDK_INT < Build.VERSION_CODES.LOLLIPOP) {
                     // Normal sprite
-                    drawSprite(svgaDrawerSprite, canvas, frameIndex)
+                    drawSprite(svgaDrawerSprite, canvas, frameIndex, recordHitAreas)
                     // Continue
                     return@forEachIndexed
                 }
@@ -92,14 +137,14 @@ internal class SVGACanvasDrawer(
                 }
             }
             /// Normal matte
-            drawSprite(svgaDrawerSprite, canvas, frameIndex)
+            drawSprite(svgaDrawerSprite, canvas, frameIndex, recordHitAreas)
 
             /// Is matte end
             if (isMatteEnd(index, sprites)) {
                 if (saveID != -1) {
                     try {
                         matteSprites?.get(svgaDrawerSprite.matteKey)?.let { mask ->
-                            drawSprite(mask, sharedValues.shareMatteCanvas(canvas.width, canvas.height), frameIndex)
+                            drawSprite(mask, sharedValues.shareMatteCanvas(canvas.width, canvas.height), frameIndex, recordHitAreas = false)
                             canvas.drawBitmap(sharedValues.sharedMatteBitmap(), 0f, 0f, sharedValues.shareMattePaint())
                         }
                     } finally {
@@ -110,6 +155,7 @@ internal class SVGACanvasDrawer(
             }
         }
         releaseFrameSprites(sprites)
+        finishClickBounds()
     }
 
     private fun isMatteBegin(spriteIndex: Int, sprites: List<SVGADrawerSprite>): Boolean {
@@ -177,8 +223,6 @@ internal class SVGACanvasDrawer(
         return endIndexList?.get(spriteIndex) ?: false
     }
 
-    private val clickAreaMatrixValues = FloatArray(9)
-
     private fun shareFrameMatrix(transform: Matrix): Matrix {
         val matrix = this.sharedValues.sharedMatrix()
         matrix.postScale(scaleInfo.scaleFx, scaleInfo.scaleFy)
@@ -196,13 +240,15 @@ internal class SVGACanvasDrawer(
         return matrix
     }
 
-    private fun drawSprite(sprite: SVGADrawerSprite, canvas: Canvas, frameIndex: Int) {
-        drawImage(sprite, canvas)
+    private fun drawSprite(sprite: SVGADrawerSprite, canvas: Canvas, frameIndex: Int, recordHitAreas: Boolean) {
+        val imageKey = sprite.imageKey ?: return
+        if (dynamicItem.dynamicHidden[imageKey] == true) return
+        drawImage(sprite, canvas, recordHitAreas)
         drawShape(sprite, canvas)
         drawDynamic(sprite, canvas, frameIndex)
     }
 
-    private fun drawImage(sprite: SVGADrawerSprite, canvas: Canvas) {
+    private fun drawImage(sprite: SVGADrawerSprite, canvas: Canvas, recordHitAreas: Boolean) {
         val imageKey = sprite.imageKey ?: return
         val isHidden = dynamicItem.dynamicHidden[imageKey] == true
         if (isHidden) {
@@ -211,6 +257,7 @@ internal class SVGACanvasDrawer(
         val bitmapKey = if (imageKey.endsWith(".matte")) imageKey.substring(0, imageKey.length - 6) else imageKey
         val drawingBitmap = (dynamicItem.dynamicImage[bitmapKey] ?: videoItem.imageMap[bitmapKey])
                 ?: return
+        if (drawingBitmap.isRecycled) return
         val frameMatrix = shareFrameMatrix(sprite.frameEntity.frameData)
         val paint = this.sharedValues.sharedPaint()
         paint.isAntiAlias = antiAlias
@@ -236,15 +283,30 @@ internal class SVGACanvasDrawer(
                 canvas.drawBitmap(drawingBitmap, frameMatrix, paint)
             }
         }
-        dynamicItem.dynamicIClickArea.let {
-            it.get(imageKey)?.let { listener ->
-                val matrixArray = clickAreaMatrixValues
-                frameMatrix.getValues(matrixArray)
-                val x0 = matrixArray[2].toInt()
-                val y0 = matrixArray[5].toInt()
-                val x1 = (drawingBitmap.width * matrixArray[0] + matrixArray[2]).toInt()
-                val y1 = (drawingBitmap.height * matrixArray[4] + matrixArray[5]).toInt()
-                listener.onResponseArea(imageKey, x0, y0, x1, y1)
+        // Matrix.mapRect includes all four transformed corners (unlike
+        // multiplying only diagonal values, which fails under rotation/mirror).
+        // Inverse testing avoids treating the rectangle's bounding box as a hit.
+        if (!imageKey.endsWith(".matte") && layoutW > 0 && layoutH > 0 &&
+            layoutW.isFinite() && layoutH.isFinite()) {
+            dynamicItem.dynamicIClickArea[imageKey]?.let { listener ->
+                clickRect.set(0f, 0f, drawingBitmap.width.toFloat(), drawingBitmap.height.toFloat())
+                frameMatrix.mapRect(clickRect)
+                if (clickRect.left.isFinite() && clickRect.top.isFinite() &&
+                    clickRect.right.isFinite() && clickRect.bottom.isFinite()) {
+                    clickKeysThisFrame.add(imageKey)
+                    listener.onResponseArea(imageKey,
+                        kotlin.math.floor(clickRect.left).toInt(), kotlin.math.floor(clickRect.top).toInt(),
+                        kotlin.math.ceil(clickRect.right).toInt(), kotlin.math.ceil(clickRect.bottom).toInt())
+                    if (recordHitAreas) {
+                        val area = hitAreas.getOrNull(hitAreaCount) ?: HitArea().also { hitAreas.add(it) }
+                        if (frameMatrix.invert(area.inverse)) {
+                            area.key = imageKey
+                            area.width = drawingBitmap.width.toFloat()
+                            area.height = drawingBitmap.height.toFloat()
+                            hitAreaCount++
+                        }
+                    }
+                }
             }
         }
         drawTextOnBitmap(canvas, drawingBitmap, sprite, frameMatrix)

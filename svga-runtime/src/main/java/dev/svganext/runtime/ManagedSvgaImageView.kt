@@ -2,6 +2,7 @@
 package dev.svganext.runtime
 
 import android.content.Context
+import android.graphics.drawable.Drawable
 import android.os.Handler
 import android.os.Looper
 import android.util.AttributeSet
@@ -46,6 +47,7 @@ class ManagedSvgaImageView @JvmOverloads constructor(
     private var pending: CancelHandle? = null
     private var displayed: ResourceLease<SVGAVideoEntity>? = null
     private var temporarilyDetached = false
+    private var changingManagedDrawable = false
 
     init {
         clearsAfterStop = false
@@ -75,6 +77,17 @@ class ManagedSvgaImageView @JvmOverloads constructor(
         releaseDisplay()
     }
 
+    /** Inherited clear() must relinquish the binding, not only the Drawable. */
+    override fun clear() = clearRequest()
+
+    /** A host that replaces the image directly must not leave a hidden lease/request. */
+    override fun setImageDrawable(drawable: Drawable?) {
+        if (!changingManagedDrawable && binding != null && (drawable == null || this.drawable !== drawable)) {
+            clearRequest()
+        }
+        super.setImageDrawable(drawable)
+    }
+
     private fun updateVisibility() {
         if (binding == null) return
         if (!isEligible()) {
@@ -86,21 +99,35 @@ class ManagedSvgaImageView @JvmOverloads constructor(
         val selected = binding ?: return
         val generation = generations.begin()
         pending = selected.loader.load(selected.request) { result ->
-            if (!generations.isCurrent(generation) || binding !== selected || !isEligible()) {
+            if (!generations.isCurrent(generation) || binding !== selected) {
                 result.getOrNull()?.close()
                 return@load
             }
             pending = null
+            if (!isEligible()) {
+                result.getOrNull()?.close()
+                return@load
+            }
             result.fold(
                 onSuccess = { lease ->
                     displayed = lease
                     try {
-                        setVideoItem(lease.value, selected.dynamic)
-                        if (autoPlay) startAnimation()
-                        onLoaded?.invoke(selected.request)
+                        changingManagedDrawable = true
+                        try { setVideoItem(lease.value, selected.dynamic) }
+                        finally { changingManagedDrawable = false }
+                        if (autoPlay) startAnimation() else showFrameWithoutAnimation(0)
+                        if (generations.isCurrent(generation) && binding === selected) {
+                            onLoaded?.invoke(selected.request)
+                        }
                     } catch (error: Exception) {
-                        releaseDisplay()
-                        reportError(error)
+                        // A host callback can replace this binding before throwing.
+                        // Never tear down the new binding for an obsolete callback.
+                        if (generations.isCurrent(generation) && binding === selected) {
+                            releaseDisplay()
+                            reportError(error)
+                        } else {
+                            Log.w("ManagedSvgaImageView", "Obsolete SVGA callback failed", error)
+                        }
                     }
                 },
                 onFailure = ::reportError,
@@ -115,10 +142,15 @@ class ManagedSvgaImageView @JvmOverloads constructor(
         generations.invalidate()
         pending?.cancel()
         pending = null
-        stopAnimation(false)
-        setImageDrawable(null)
-        displayed?.close()
+        val closing = displayed
         displayed = null
+        changingManagedDrawable = true
+        try {
+            super.clear()
+        } finally {
+            changingManagedDrawable = false
+            closing?.close()
+        }
     }
 
     private fun reportError(error: Throwable) {

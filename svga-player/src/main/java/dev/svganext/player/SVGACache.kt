@@ -218,7 +218,8 @@ object SVGACache {
                     if (!file.exists()) {
                         return@forEach
                     }
-                    if (file.isDirectory) {
+                    if (file.isDirectory && file.canonicalFile.parentFile == parentDir.canonicalFile &&
+                        file.canonicalFile.name == file.name) {
                         clearDir(file.absolutePath)
                     }
                     file.delete()
@@ -236,6 +237,7 @@ object SVGACache {
     fun isDefaultCache(): Boolean = type == Type.DEFAULT
 
     fun isCached(cacheKey: String): Boolean {
+        if (!isInitialized()) return false
         return if (isDefaultCache()) {
             buildCacheDir(cacheKey)
         } else {
@@ -258,16 +260,24 @@ object SVGACache {
 
     fun buildCacheKey(url: URL): String = buildCacheKey(url.toString())
 
-    fun buildCacheDir(cacheKey: String): File {
-        return File("$cacheDir$cacheKey/")
+    private fun cacheArtifact(key: String, suffix: String): File {
+        require(key.isNotBlank() && !File(key).isAbsolute && !key.contains('\\') &&
+            key.split('/').none { it.isEmpty() || it == "." || it == ".." }) {
+            "SVGA cache key must be a relative path inside the cache directory"
+        }
+        check(isInitialized()) { "SVGACache is not initialized" }
+        val root = File(cacheDir).canonicalFile
+        val file = File(root, key + suffix)
+        require(file.canonicalPath.startsWith(root.path + File.separator)) {
+            "SVGA cache key escapes the cache directory"
+        }
+        return file
     }
 
-    fun buildSvgaFile(cacheKey: String): File {
-        return File("$cacheDir$cacheKey.svga")
-    }
+    fun buildCacheDir(cacheKey: String): File = cacheArtifact(cacheKey, "")
 
-    fun buildAudioFile(audio: String): File {
-        return File("$cacheDir$audio.mp3")
-    }
+    fun buildSvgaFile(cacheKey: String): File = cacheArtifact(cacheKey, ".svga")
+
+    fun buildAudioFile(audio: String): File = cacheArtifact(audio, ".mp3")
 
 }
