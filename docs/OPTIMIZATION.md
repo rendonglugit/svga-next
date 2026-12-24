@@ -114,7 +114,7 @@ const val FRAME_DATA_SIZE = 11
 
 对于已经大量使用 `com.opensource.svgaplayer.*` 的存量工程，`svga-compat` 保留了常用原包名、原类名与主要静态接口：
 
-- **低改造成本替换**：在 Gradle 替换依赖为 `io.github.rendonglugit:svga-compat:0.1.3`。
+- **低改造成本替换**：在 Gradle 替换依赖为 `io.github.rendonglugit:svga-compat:0.1.4`。
 - **内置 `SVGAActivitiesCache` 与 Safe-Clear**：使用与 runtime 相同的 `ByteSizedCache`，回调交付前持有资源；缓存外的大资源不占单独的无预算槽位，并通过引用计数协调缓存淘汰与 View 清理，避免在播 View 因外部调用 `clear()` 出现黑屏/丢图；同时内置 `SvgaInitProvider` 自动初始化并补充了 `SVGASimpleCallback`、`startAnimationFromAppointFrame`、`clearAudioList` 等历史衍生接口。
 - **兼容边界**：定位为源码级平替（不保证闭源二进制 AAR 的 ABI 兼容）；极早期的 `SVGAParser.parse(...)` 废弃重载未保留；`SVGAActivitiesCache` 与 `svga-runtime` 一致，统一按资源来源共享实体，不按 `setFrameSize` 拆多份内存副本。
 
@@ -122,7 +122,7 @@ const val FRAME_DATA_SIZE = 11
 
 ## 三、 真机基准与实测边界说明
 
-仓库 [docs/benchmarks/RESULTS.md](benchmarks/RESULTS.md) 记录了一组 **Google Pixel 8（API 37）** 上基于最新的 **`0.1.3` Debug APK**（每负载预热 1 次、5 轮加载采样、3 秒播放窗口、开启预测试 GC 归一化；双方静音播放并保留音频准备）的多场景真机对照数据：
+仓库 [docs/benchmarks/RESULTS.md](benchmarks/RESULTS.md) 记录了一组 **Google Pixel 8（API 37）** 上基于历史 **`0.1.3` Debug APK**（每负载预热 1 次、5 轮加载采样、3 秒播放窗口、开启预测试 GC 归一化；双方静音播放并保留音频准备）的多场景真机对照数据：
 
 | 测试场景 | 视口 | 实现 | 预热后内核解析中位 (ms) | **重复加载中位 (ms)** | `onDraw` P95 (ms) | 进程 PSS 变化 / 说明 |
 |---|---|---|---:|---:|---:|---|
@@ -149,12 +149,12 @@ const val FRAME_DATA_SIZE = 11
 
 - **全新项目（推荐 `svga-runtime`）**：
   ```kotlin
-  implementation("io.github.rendonglugit:svga-runtime:0.1.3")
+  implementation("io.github.rendonglugit:svga-runtime:0.1.4")
   ```
   在 `Application` 中初始化全局单例 `SvgaLoader`，页面中使用 `ManagedSvgaImageView.bind(loader, request)`。
 
 - **存量项目（源码平替 `svga-compat`）**：
   ```kotlin
-  implementation("io.github.rendonglugit:svga-compat:0.1.3")
+  implementation("io.github.rendonglugit:svga-compat:0.1.4")
   ```
   直接替换旧版依赖即可。具体配置与迁移细节可参考 [README](../README.md) 与 [MIGRATION](MIGRATION.md)。

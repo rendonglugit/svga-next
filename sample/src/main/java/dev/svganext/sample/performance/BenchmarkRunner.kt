@@ -11,6 +11,7 @@ import android.view.Gravity
 import android.widget.FrameLayout
 import android.widget.GridLayout
 import dev.svganext.runtime.CancelHandle
+import dev.svganext.sample.BuildConfig
 import org.json.JSONArray
 import org.json.JSONObject
 import java.security.MessageDigest
@@ -261,7 +262,7 @@ class BenchmarkRunner internal constructor(
             .put("captured_at_utc", SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }.format(Date()))
             .put("device", JSONObject().put("model", Build.MODEL).put("manufacturer", Build.MANUFACTURER).put("sdk", Build.VERSION.SDK_INT))
             .put("debuggable", activity.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0)
-            .put("svga_next_version", "0.1.3").put("official_commit", "662d0dc11824e35a3f3fcd247f491efce2bf5ec5")
+            .put("svga_next_version", BuildConfig.VERSION_NAME).put("official_commit", "662d0dc11824e35a3f3fcd247f491efce2bf5ec5")
             .put("asset", config.asset).put("asset_sha256", assetSha256)
             .put("scenario", config.scenario.name).put("scenario_label", config.scenario.label)
             .put("width_px", config.width).put("height_px", config.height)

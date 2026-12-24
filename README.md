@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-0.1.3-blue.svg" alt="Version 0.1.3" />
+  <img src="https://img.shields.io/badge/version-0.1.4-blue.svg" alt="Version 0.1.4" />
   <img src="https://img.shields.io/badge/license-Apache--2.0-green.svg" alt="License Apache-2.0" />
   <img src="https://img.shields.io/badge/Android-API%2021%2B%20(Compile%2035)-brightgreen.svg" alt="Android API" />
   <img src="https://img.shields.io/badge/Kotlin-2.1.0-purple.svg" alt="Kotlin 2.1.0" />
@@ -17,7 +17,7 @@
 
 ---
 
-> Main-branch P0 reliability hardening and optional SMALL/MEDIUM decode tiers are unreleased; the published Maven artifact remains 0.1.3. The historical benchmark results are unchanged. See [P0 validation and limits](docs/P0-RELIABILITY.md).
+> Release 0.1.4 includes P0 reliability hardening and optional SMALL/MEDIUM decode tiers. Check [Maven Central](https://central.sonatype.com/artifact/io.github.rendonglugit/svga-compat/0.1.4) for availability. The historical 0.1.3 benchmark results are unchanged. See [P0 validation and limits](docs/P0-RELIABILITY.md).
 
 **SVGA-Next** is an independently maintained, modern Android SVGA playback and resource management library. Its rendering engine is refactored from the Apache-2.0 official `SVGAPlayer-Android` (`662d0dc`), while the resource management layer is built from scratch with explicit reference-counted ownership (`ResourceLease`), byte-sized LRU caching (`ByteSizedCache`), in-flight request coalescing, and lifecycle-aware view binding (`ManagedSvgaImageView`).
 
@@ -77,10 +77,10 @@ Add `mavenLocal()` to your `settings.gradle.kts` / root `build.gradle.kts`, then
 
 ```kotlin
 // Option A (Recommended for new projects): Modern runtime with lease ownership & ManagedSvgaImageView
-implementation("io.github.rendonglugit:svga-runtime:0.1.3")
+implementation("io.github.rendonglugit:svga-runtime:0.1.4")
 
 // Option B (0-code-change migration): Drop-in replacement keeping com.opensource.svgaplayer.*
-implementation("io.github.rendonglugit:svga-compat:0.1.3")
+implementation("io.github.rendonglugit:svga-compat:0.1.4")
 ```
 
 ### 2. Initialize Global `SvgaLoader` (Application)
@@ -173,7 +173,7 @@ Replace the upstream dependency via Gradle dependency substitution without chang
 configurations.configureEach {
     resolutionStrategy.dependencySubstitution {
         substitute(module("com.github.yyued:SVGAPlayer-Android"))
-            .using(module("io.github.rendonglugit:svga-compat:0.1.3"))
+            .using(module("io.github.rendonglugit:svga-compat:0.1.4"))
             .because("Upgrade to SVGA-Next high-performance runtime without code changes")
     }
 }

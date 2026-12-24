@@ -2,7 +2,8 @@ plugins { id("com.android.application"); kotlin("android") }
 android {
     namespace = "dev.svganext.sample"
     compileSdk = 35
-    defaultConfig { applicationId = "dev.svganext.sample"; minSdk = 21; targetSdk = 35; versionCode = 4; versionName = "0.1.3" }
+    defaultConfig { applicationId = "dev.svganext.sample"; minSdk = 21; targetSdk = 35; versionCode = 5; versionName = rootProject.version.toString() }
+    buildFeatures { buildConfig = true }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     testOptions { unitTests.isIncludeAndroidResources = true }
     buildTypes {

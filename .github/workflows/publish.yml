@@ -3,19 +3,60 @@ on:
   push:
     tags:
       - 'v*'
+    branches:
+      - main
+    paths:
+      - '.github/maven-release-version'
   workflow_dispatch:
     inputs:
       version:
-        description: 'Version to publish (leave empty to use current project version)'
+        description: 'Expected project version (leave empty to use current project version)'
         required: false
         default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: maven-central-publish
+  cancel-in-progress: false
 
 jobs:
   publish:
     runs-on: ubuntu-latest
+    timeout-minutes: 40
     steps:
       - name: Checkout code
         uses: actions/checkout@v5
+
+      - name: Validate release version and availability
+        id: release
+        env:
+          EXPECTED_VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          version=$(sed -n 's/^[[:space:]]*version = "\([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\)"$/\1/p' build.gradle.kts)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            test "$GITHUB_REF_NAME" = "v$version"
+          elif [[ "$GITHUB_REF" == refs/heads/main ]]; then
+            if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+              test "$(cat .github/maven-release-version)" = "$version"
+            fi
+          else
+            echo "Releases must use main or a matching version tag." >&2
+            exit 1
+          fi
+          test -z "$EXPECTED_VERSION" || test "$EXPECTED_VERSION" = "$version"
+          for module in core player runtime compat; do
+            url="https://repo.maven.apache.org/maven2/io/github/rendonglugit/svga-$module/$version/svga-$module-$version.pom"
+            code=$(curl --silent --show-error --retry 3 --max-time 30 --output /dev/null --write-out '%{http_code}' "$url")
+            if [[ "$code" != 404 ]]; then
+              echo "Refusing publication: svga-$module $version returned HTTP $code (expected 404)." >&2
+              exit 1
+            fi
+          done
+          echo "version=$version" >> "$GITHUB_OUTPUT"
 
       - name: Set up Java 17
         uses: actions/setup-java@v5
@@ -37,34 +78,72 @@ jobs:
       - name: Audit source boundaries
         run: python3 tools/audit_sources.py
 
-      - name: Run unit tests
-        run: ./gradlew :svga-core:test :svga-player:testDebugUnitTest :svga-runtime:testDebugUnitTest :svga-compat:testDebugUnitTest
+      - name: Run unit tests and assemble sample
+        run: ./gradlew :svga-core:test :svga-player:testDebugUnitTest :svga-runtime:testDebugUnitTest :svga-compat:testDebugUnitTest :sample:testDebugUnitTest :sample:assembleDebug :sample:assembleBenchmark
 
       - name: Build, sign and publish to staging repository
         env:
           SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
           SIGNING_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
         run: |
+          test -n "$SIGNING_KEY"
           ./gradlew publishAllPublicationsToStagingRepository
 
       - name: Create deployment bundle
+        env:
+          VERSION: ${{ steps.release.outputs.version }}
         run: |
+          set -euo pipefail
           cd build/staging-repo
+          for module in core player runtime compat; do
+            base="io/github/rendonglugit/svga-$module/$VERSION/svga-$module-$VERSION"
+            suffix=aar
+            if [[ "$module" == core ]]; then suffix=jar; fi
+            for file in "$base.pom" "$base.module" "$base.$suffix" "$base-sources.jar" "$base-javadoc.jar"; do
+              test -s "$file"
+              test -s "$file.asc"
+            done
+          done
           zip -r ../../bundle.zip .
           cd ../..
           ls -lh bundle.zip
 
-      - name: Upload bundle to Sonatype Central Portal
+      - name: Upload bundle to Sonatype Central Portal and verify publication
         env:
           CENTRAL_USERNAME: ${{ secrets.MAVEN_CENTRAL_USERNAME }}
           CENTRAL_PASSWORD: ${{ secrets.MAVEN_CENTRAL_PASSWORD }}
+          VERSION: ${{ steps.release.outputs.version }}
         run: |
-          AUTH_TOKEN=$(echo -n "${CENTRAL_USERNAME}:${CENTRAL_PASSWORD}" | base64 | tr -d '\n')
+          set -euo pipefail
+          test -n "$CENTRAL_USERNAME"
+          test -n "$CENTRAL_PASSWORD"
+          AUTH_TOKEN=$(printf '%s' "${CENTRAL_USERNAME}:${CENTRAL_PASSWORD}" | base64 | tr -d '\n')
+          echo "::add-mask::$AUTH_TOKEN"
           DEPLOYMENT_ID=$(curl --fail --silent --show-error \
-            --request POST \
-            --url "https://central.sonatype.com/api/v1/publisher/upload?publishingType=AUTOMATIC" \
+            --request POST --max-time 180 \
+            --url "https://central.sonatype.com/api/v1/publisher/upload?publishingType=AUTOMATIC&name=svga-next-$VERSION" \
             --header "Authorization: Bearer ${AUTH_TOKEN}" \
             --form "bundle=@bundle.zip")
-          echo "Successfully uploaded deployment to Sonatype Central Portal!"
           echo "Deployment ID: ${DEPLOYMENT_ID}"
-          echo "Check status at: https://central.sonatype.com/publishing/deployments"
+          [[ "$DEPLOYMENT_ID" =~ ^[0-9a-fA-F-]{36}$ ]]
+          for attempt in $(seq 1 60); do
+            result=$(curl --fail --silent --show-error --retry 3 --max-time 30 \
+              --request POST \
+              --header "Authorization: Bearer ${AUTH_TOKEN}" \
+              "https://central.sonatype.com/api/v1/publisher/status?id=${DEPLOYMENT_ID}")
+            state=$(jq -er '.deploymentState' <<< "$result")
+            echo "Central deployment status: $state"
+            case "$state" in
+              PUBLISHED)
+                echo "Published SVGA-Next $VERSION to Maven Central." >> "$GITHUB_STEP_SUMMARY"
+                exit 0
+                ;;
+              FAILED)
+                jq '{deploymentState,errors}' <<< "$result"
+                exit 1
+                ;;
+            esac
+            sleep 15
+          done
+          echo "Publication still pending. Check deployment $DEPLOYMENT_ID in Central Portal before retrying." >&2
+          exit 1

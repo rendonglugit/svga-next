@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-0.1.3-blue.svg" alt="Version 0.1.3" />
+  <img src="https://img.shields.io/badge/version-0.1.4-blue.svg" alt="Version 0.1.4" />
   <img src="https://img.shields.io/badge/license-Apache--2.0-green.svg" alt="License Apache-2.0" />
   <img src="https://img.shields.io/badge/Android-API%2021%2B%20(Compile%2035)-brightgreen.svg" alt="Android API" />
   <img src="https://img.shields.io/badge/Kotlin-2.1.0-purple.svg" alt="Kotlin 2.1.0" />
@@ -17,11 +17,11 @@
 
 ---
 
-> main 分支的 P0 稳定性修复与可选 SMALL/MEDIUM 采样档尚未发布到 Maven；当前已发布版本仍为 0.1.3。原始基准记录保持不变。详见 [P0 修复及验收边界](docs/P0-RELIABILITY.md)。
+> 0.1.4 包含 P0 稳定性修复与可选 SMALL/MEDIUM 采样档，实际可用性请查看 [Maven Central](https://central.sonatype.com/artifact/io.github.rendonglugit/svga-compat/0.1.4)。原始 0.1.3 基准记录保持不变。详见 [P0 修复及验收边界](docs/P0-RELIABILITY.md)。
 
 播放内核基于 Apache-2.0 官方 `SVGAPlayer-Android`（`662d0dc`）深度重构；资源管理层独立实现共享引用租约（`ResourceLease`）、按字节计量的 LRU 缓存（`ByteSizedCache`）、并发请求合并（Request Coalescing）及 View 生命周期安全绑定（`ManagedSvgaImageView`）。
 
-这是独立命名空间版本（`0.1.3`），可与旧版 `com.opensource.svgaplayer` 并行接入，也可通过 `svga-compat` 实现**存量项目 0 行代码改动平替**。资源管理层不依赖任何外部应用的私有代码或组件。
+这是独立命名空间版本（`0.1.4`），可与旧版 `com.opensource.svgaplayer` 并行接入，也可通过 `svga-compat` 实现**存量项目 0 行代码改动平替**。资源管理层不依赖任何外部应用的私有代码或组件。
 
 ## 从哪里开始读
 
@@ -91,10 +91,10 @@
 
 ```kotlin
 // 方式 A（新项目推荐）：完整现代化运行时（租约所有权、请求合并、字节 LRU 缓存与 ManagedSvgaImageView）
-implementation("io.github.rendonglugit:svga-runtime:0.1.3")
+implementation("io.github.rendonglugit:svga-runtime:0.1.4")
 
 // 方式 B（存量项目极速平替）：官方旧版完全兼容层（保留 com.opensource.svgaplayer 包名、0 行代码修改、Safe-Clear 防崩）
-implementation("io.github.rendonglugit:svga-compat:0.1.3")
+implementation("io.github.rendonglugit:svga-compat:0.1.4")
 ```
 
 ### 1. 全局初始化配置（推荐在 Application 中）
@@ -168,7 +168,7 @@ svgaView.clearRequest()
 configurations.configureEach {
     resolutionStrategy.dependencySubstitution {
         substitute(module("com.github.yyued:SVGAPlayer-Android"))
-            .using(module("io.github.rendonglugit:svga-compat:0.1.3"))
+            .using(module("io.github.rendonglugit:svga-compat:0.1.4"))
             .because("一键无感升级到 SVGA-Next 高性能内核")
     }
 }

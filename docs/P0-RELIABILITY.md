@@ -1,6 +1,6 @@
-# P0 reliability hardening (unreleased main)
+# P0 reliability hardening (0.1.4)
 
-Baseline: `3a262c6719d39c4b3472d7774b02e3001d0cc172`. Keep the existing Canvas renderer and default decode quality. Maven 0.1.3 remains unchanged.
+Baseline: `3a262c6719d39c4b3472d7774b02e3001d0cc172`. Keep the existing Canvas renderer and default decode quality. Release 0.1.4 contains these changes; the historical 0.1.3 artifacts and benchmarks remain immutable.
 
 | Defect | Contract and regression coverage |
 |---|---|
@@ -28,3 +28,7 @@ Limits are process-wide for future work; all limits must be positive. They are a
 
 ## Verification
 Use the existing Android CI job (all module unit tests, source audit, debug and benchmark APK, release AARs). Focused regression classes include `P0ParserSafetyTest`, `PlaybackLifecycleTest`, `ManagedViewClearTest`, `DynamicImageAndHitAreaTest`, compat and core cache tests. No new native-device performance results; the prior debug benchmark remains historical. This change does not claim a hard OOM guarantee, native audio timing equivalence or universal FPS improvement.
+
+## Maven release 0.1.4
+
+All four modules share one version: `svga-core`, `svga-player`, `svga-runtime`, `svga-compat` under `io.github.rendonglugit`. Use the runtime or compatibility dependency as appropriate, not both unless deliberately migrating namespaces. Normal main pushes do not publish: changing `.github/maven-release-version` to the matching project version explicitly requests publication; matching version tags and manual workflow dispatch remain supported. The release job rejects existing coordinates, runs the source audit and unit tests, checks signed publication artifacts and waits for Central Portal to report PUBLISHED. The 0.1.3 benchmark dataset remains historical.
