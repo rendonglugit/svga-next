@@ -15,7 +15,7 @@
 |---|---|
 | Maven Central | `0.1.4`，已发布 P0 + 已有能力；[发布 Workflow](https://github.com/rendonglugit/svga-next/actions/runs/51612214048) |
 | 本工程 main / Demo | `0.1.5-SNAPSHOT`，P1/P2、稳定性修复及中英文 Demo 源码；须通过发布门禁，尚未作为新 Maven 版本发布 |
-| 已验收源码基线 | `68844ab`，208 项测试全绿、173 个源码文件审计；[Android CI / APK](https://github.com/rendonglugit/svga-next/actions/runs/51632159628) |
+| 已验收源码基线 | `0a2e458`，208 项测试全绿、173 个源码文件审计；[Android CI / APK](https://github.com/rendonglugit/svga-next/actions/runs/51636588109) |
 | 真实设备数据 | 历史 `0.1.3`；未产生 P1/P2 的全新真机对比数据 |
 <!-- SYNC:STATUS:END -->
 

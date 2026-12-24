@@ -35,6 +35,12 @@ Second integrated JVM/Robolectric run: 208 tests (core 33, player 89, runtime 45
 - API 23 booted but its test APK installation failed (Ddmlib `Failed to install-write all apks`, original XML reports 0 tests). Its logcat shows first-boot /data encryption followed by `restart_framework` while the harness was beginning the test run. Therefore requiring only `sys.boot_completed` was premature. No API 23 application test result exists.
 - The harness now requires two consecutive observations of boot completion, no pending minimal-framework encryption state, and a responsive Settings package lookup before installation. A synthetic regression covers the encryption and package-manager transition; all 12 Python gate/harness tests pass. Actual API 23 and API 35 must rerun on the new exact snapshot.
 
+## API 23 runtime compatibility regression discovered (02:10 UTC+08)
+
+- [Android verification 51636588109](https://github.com/rendonglugit/svga-next/actions/runs/51636588109) passed on `0a2e458`; downloaded original CI report again confirms 208/208 JVM/Robolectric cases and 173 audited sources.
+- [Device smoke 51636588187](https://github.com/rendonglugit/svga-next/actions/runs/51636588187) reached actual instrumented execution on both systems. API 35: 3/3 pass; API 23: 2/3 pass, with one **real runtime compatibility failure** in `actualAttachedViewsRebindAndReleaseIndependently`. The original XML records `NoSuchMethodError: java.util.LinkedHashMap.putIfAbsent` at `ByteSizedCache.becameIdle` when the attached View releases a lease. This is not a launcher or flaky infrastructure error.
+- The pure JVM cache now uses an explicit key-presence check and insertion under the existing cache monitor instead of the API 24 map default method. This preserves atomicity and the original idle timestamp; no minSdk increase, test skip, or consumer desugaring requirement. A compiled-bytecode regression rejects known post-23 map default method symbols from the cache class. A source scan for related map/stream/time/atomic API usage found no other direct match in the relevant source beyond unrelated Kotlin Result calls. The existing Android API 23 test remains unchanged and must pass in a fresh run.
+
 ## Remaining acceptance
 
 - Execute the emulator smoke on API 23 and API 35; preserve the exact app/test APK hashes and original results.

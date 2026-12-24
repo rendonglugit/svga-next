@@ -15,7 +15,7 @@
 |---|---|
 | Maven Central | `0.1.4`, published P0 and existing capabilities; [release workflow](https://github.com/rendonglugit/svga-next/actions/runs/51612214048) |
 | Main / Demo | `0.1.5-SNAPSHOT`, P1/P2, stability fixes and bilingual sample from source; release gated, no new Maven publication |
-| Validated source baseline | `68844ab`: 208 passing tests / 173 audited source files; [Android CI / APK](https://github.com/rendonglugit/svga-next/actions/runs/51632159628) |
+| Validated source baseline | `0a2e458`: 208 passing tests / 173 audited source files; [Android CI / APK](https://github.com/rendonglugit/svga-next/actions/runs/51636588109) |
 | Real-device evidence | Historical `0.1.3`; no new P1/P2 device comparison |
 <!-- SYNC:STATUS:END -->
 

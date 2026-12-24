@@ -11,6 +11,21 @@ class ByteSizedCacheTest {
     private class Value(val bytes: Long) { val disposed = AtomicInteger() }
     private fun cache(maxBytes: Long) = ByteSizedCache<String, Value>(maxBytes, { it.bytes }) { it.disposed.incrementAndGet() }
 
+    @Test fun coreCacheBytecodeAvoidsApi24MapDefaultMethods() {
+        // On API 23 the JVM module is not provided Android core-library
+        // desugaring by a consumer. Check the compiled method symbols as well
+        // as exercising actual idle/rebind behavior on the emulator.
+        val bytecode = ByteSizedCache::class.java.getResourceAsStream("ByteSizedCache.class")!!
+            .use { String(it.readBytes(), Charsets.ISO_8859_1) }
+        for (method in listOf("putIfAbsent", "computeIfAbsent", "computeIfPresent",
+            "getOrDefault", "replaceAll", "compute", "merge")) {
+            // CONSTANT_Utf8 tag and big-endian length for these ASCII names.
+            val symbol = "\u0001\u0000${method.length.toChar()}$method"
+            assertFalse("Android pre-24 map method in cache bytecode: $method",
+                bytecode.contains(symbol))
+        }
+    }
+
     @Test fun idleExpiryResetsOnReuseAndDoesNotExpireActiveClients() {
         var now = 0L
         val cache = ByteSizedCache<String, Value>(10, { it.bytes }, retainActive = true, clockMillis = { now }) {

@@ -192,7 +192,10 @@ class ByteSizedCache<K : Any, V : Any>(
         synchronized(lock) {
             val entry = entries[key] ?: return
             if (entry.owner.value !== value || !entry.owner.isSoleOwner()) return
-            idle.putIfAbsent(key, clockMillis())
+            // The JVM core is also consumed on Android API 21–23, where
+            // LinkedHashMap.putIfAbsent is absent. This check-and-insert is
+            // atomic under the existing lock and preserves the first idle time.
+            if (key !in idle) idle[key] = clockMillis()
             retireToSize(activeTrimTarget, retired)
         }
         closeAll(retired)
