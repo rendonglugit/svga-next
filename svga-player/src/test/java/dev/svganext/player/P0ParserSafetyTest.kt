@@ -220,6 +220,34 @@ class P0ParserSafetyTest {
         } finally { raw.delete() }
     }
 
+    @Test fun fileModePublishesOnlyValidatedRawBytes() {
+        // The singleton is initialized once per process; isolate the optional
+        // FILE policy for this test without changing any other test's defaults.
+        val field = SVGACache::class.java.getDeclaredField("type").apply { isAccessible = true }
+        val previous = field.get(SVGACache)
+        val key = UUID.randomUUID().toString()
+        val raw = SVGACache.buildSvgaFile(key)
+        val valid = bytes(movie())
+        try {
+            field.set(SVGACache, SVGACache.Type.FILE)
+            val broken = Observer()
+            parser.decodeFromInputStream(ByteArrayInputStream(byteArrayOf(1, 2, 3)), key, broken, true)
+            drain()
+            assertEquals(1, broken.errors.size)
+            assertFalse(raw.exists())
+            val ready = Observer()
+            parser.decodeFromInputStream(ByteArrayInputStream(valid), key, ready, true)
+            drain()
+            assertTrue(ready.errors.isEmpty())
+            assertArrayEquals(valid, raw.readBytes())
+            ready.videos.single().clear()
+            assertEquals(baseline, DecodeBudget.reservedBytes())
+        } finally {
+            field.set(SVGACache, previous)
+            raw.delete()
+        }
+    }
+
     @Test fun validRawCacheSurvivesAdmissionRejection() {
         val key = UUID.randomUUID().toString()
         val raw = SVGACache.buildSvgaFile(key)

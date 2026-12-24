@@ -121,6 +121,11 @@ class DynamicEntityTest {
 
         // Tap inside avatar area (around x=95, y=100)
         val downEventAvatar = android.view.MotionEvent.obtain(0L, 0L, android.view.MotionEvent.ACTION_DOWN, 95f, 100f, 0)
+        // The preceding drawFrame was an off-screen inspection, not a visible View.
+        imageView.onTouchEvent(downEventAvatar)
+        assertNull("Cleared/off-screen drawable must not be clickable", clickedKey)
+        imageView.stepToFrame(0, false)
+        drawable.draw(canvas)
         imageView.onTouchEvent(downEventAvatar)
         assertEquals("avatar", clickedKey)
 
@@ -202,6 +207,10 @@ class DynamicEntityTest {
 
         // Tap inside avatar 99 area (around x=375, y=537)
         val downEvent = android.view.MotionEvent.obtain(0L, 0L, android.view.MotionEvent.ACTION_DOWN, 375f, 537f, 0)
+        imageView.onTouchEvent(downEvent)
+        assertNull("Off-screen inspection must not register live hit regions", clickedKey)
+        imageView.stepToFrame(0, false)
+        drawable.draw(Canvas(out))
         imageView.onTouchEvent(downEvent)
         assertEquals("99", clickedKey)
 

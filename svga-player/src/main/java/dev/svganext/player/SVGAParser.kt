@@ -126,7 +126,7 @@ class SVGAParser(context: Context?) {
                         DecodeBudget.open().use { budget ->
                             val bytes = readBounded(input, budget.limits.maxInputBytes, cancelled::get, budget)
                             synchronized(callbackLock) {
-                                if (!cancelled.get()) ByteArrayInputStream(bytes).use(complete)
+                                if (!cancelled.get()) BudgetedDownloadStream(DownloadPayload(bytes, budget)).use(complete)
                             }
                         }
                     }
@@ -148,6 +148,7 @@ class SVGAParser(context: Context?) {
     }
 
     private class DownloadPayload(val bytes: ByteArray, val budget: DecodeBudget.Scope)
+    private class BudgetedDownloadStream(val payload: DownloadPayload) : ByteArrayInputStream(payload.bytes)
 
     private class DownloadFlight {
         val listeners = LinkedHashMap<Any, (Result<DownloadPayload>) -> Unit>()
@@ -191,14 +192,20 @@ class SVGAParser(context: Context?) {
         if (start) {
             try {
                 val cancel = downloader.resume(url, { input ->
-                    DecodeBudget.open().use { budget ->
-                        val result = try {
-                            Result.success(DownloadPayload(readBounded(input, budget.limits.maxInputBytes, {
-                                synchronized(downloads) { flight.abandoned }
-                            }, budget), budget))
-                        } catch (e: Exception) { Result.failure(e) }
-                        catch (oom: OutOfMemoryError) { Result.failure(IOException("SVGA download allocation failed", oom)) }
-                        finish(result)
+                    if (input is BudgetedDownloadStream) {
+                        // Default backend already read and charged this exact array.
+                        // Avoid a second full response copy; queued listeners retain its budget.
+                        finish(Result.success(input.payload))
+                    } else {
+                        DecodeBudget.open().use { budget ->
+                            val result = try {
+                                Result.success(DownloadPayload(readBounded(input, budget.limits.maxInputBytes, {
+                                    synchronized(downloads) { flight.abandoned }
+                                }, budget), budget))
+                            } catch (e: Exception) { Result.failure(e) }
+                            catch (oom: OutOfMemoryError) { Result.failure(IOException("SVGA download allocation failed", oom)) }
+                            finish(result)
+                        }
                     }
                 }, { finish(Result.failure(it)) })
                 val abandoned = synchronized(downloads) {
@@ -716,7 +723,19 @@ class SVGAParser(context: Context?) {
         }
         // Native SoundPool loading is asynchronous; retain the decode budget until
         // delivery and guarantee a terminal cleanup if callbacks never arrive.
-        main.postDelayed(timeout, 30_000L)
+        if (!main.postDelayed(timeout, 30_000L)) {
+            try { videoItem.clear() } finally { reservation.close() }
+            throw IOException("SVGA playback callback queue unavailable")
+        }
+        fun failPreparation(error: Exception) {
+            if (terminal.compareAndSet(false, true)) {
+                main.removeCallbacks(timeout)
+                try { videoItem.clear() }
+                catch (cleanup: Exception) { if (cleanup !== error) error.addSuppressed(cleanup) }
+                finally { reservation.close() }
+                throw error
+            }
+        }
         try {
             videoItem.prepare({
                 if (terminal.compareAndSet(false, true)) {
@@ -733,11 +752,9 @@ class SVGAParser(context: Context?) {
                 }
             }, playCallback)
         } catch (error: Exception) {
-            if (terminal.compareAndSet(false, true)) {
-                main.removeCallbacks(timeout)
-                try { videoItem.clear() } finally { reservation.close() }
-                throw error
-            }
+            failPreparation(error)
+        } catch (oom: OutOfMemoryError) {
+            failPreparation(IOException("SVGA playback preparation allocation failed", oom))
         }
     }
 
