@@ -31,9 +31,18 @@ class CompatDemoActivity : Activity() {
     private var loadGeneration = 0L
     private val entityActions = mutableListOf<Button>()
 
+    private var wasChinese = false
+
+    override fun onResume() {
+        super.onResume()
+        SampleI18n.init(this)
+        if (wasChinese != SampleI18n.isZh) recreate()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         SampleI18n.init(this)
+        wasChinese = SampleI18n.isZh
 
         val scroll = ScrollView(this).apply {
             fitsSystemWindows = true
@@ -231,7 +240,7 @@ class CompatDemoActivity : Activity() {
     private fun loadAsset(assetName: String) {
         val generation = ++loadGeneration
         entityActions.forEach { it.isEnabled = false }
-        statusText.text = "正在通过 SVGAParser.shareParser() 解析: $assetName..."
+        statusText.text = SampleI18n.t("正在通过 SVGAParser.shareParser() 解析: $assetName...", "Parsing via SVGAParser.shareParser(): $assetName…")
         SVGAParser.shareParser().decodeFromAssets(assetName, object : SVGAParser.ParseCompletion {
             override fun onComplete(videoItem: SVGAVideoEntity) {
                 if (generation != loadGeneration || isDestroyed) { videoItem.clear(); return }
@@ -243,13 +252,13 @@ class CompatDemoActivity : Activity() {
                 secondView.setVideoItem(videoItem)
                 secondView.startAnimation()
 
-                statusText.text = "状态：$assetName 已交付，两个 View 共享同一 SVGAVideoEntity 播放中"
+                statusText.text = SampleI18n.t("状态：$assetName 已交付，两个 View 共享同一 SVGAVideoEntity 播放中", "$assetName loaded · Both views share one SVGAVideoEntity")
             }
 
             override fun onError() {
                 if (generation != loadGeneration || isDestroyed) return
                 entityActions.forEach { it.isEnabled = currentEntity?.isReleased == false }
-                statusText.text = "状态：解析失败 $assetName"
+                statusText.text = SampleI18n.t("状态：解析失败 $assetName", "Failed to parse $assetName")
             }
         })
     }
@@ -257,15 +266,15 @@ class CompatDemoActivity : Activity() {
     private fun loadDynamicAsset(assetName: String) {
         val generation = ++loadGeneration
         entityActions.forEach { it.isEnabled = false }
-        statusText.text = "正在加载动态内容动画: $assetName..."
+        statusText.text = SampleI18n.t("正在加载动态内容动画: $assetName...", "Loading dynamic animation: $assetName…")
         SVGAParser.shareParser().decodeFromAssets(assetName, object : SVGAParser.ParseCompletion {
             override fun onComplete(videoItem: SVGAVideoEntity) {
                 if (generation != loadGeneration || isDestroyed) { videoItem.clear(); return }
                 currentEntity = videoItem
                 entityActions.forEach { it.isEnabled = true }
 
-                val avatar1 = createAvatar("红", Color.rgb(255, 105, 180), dp(70))
-                val avatar2 = createAvatar("张", Color.rgb(30, 144, 255), dp(70))
+                val avatar1 = createAvatar(SampleI18n.t("红", "A"), Color.rgb(255, 105, 180), dp(70))
+                val avatar2 = createAvatar(SampleI18n.t("张", "B"), Color.rgb(30, 144, 255), dp(70))
 
                 val isKingset = assetName.contains("kingset")
                 val avatarKey = if (isKingset) "99" else "avatar"
@@ -273,13 +282,13 @@ class CompatDemoActivity : Activity() {
 
                 val dynamic1 = SVGADynamicEntity().apply {
                     setDynamicImage(avatar1, avatarKey)
-                    setDynamicText("仙女小红", android.text.TextPaint().apply {
+                    setDynamicText(SampleI18n.t("仙女小红", "Alice"), android.text.TextPaint().apply {
                         color = Color.rgb(255, 215, 0)
                         textSize = dp(16).toFloat()
                         isFakeBoldText = true
                     }, nickKey)
                     if (!isKingset) {
-                        setDynamicText("送出 浪漫跑车 🏎️", android.text.TextPaint().apply {
+                        setDynamicText(SampleI18n.t("送出 浪漫跑车 🏎️", "Sent a sports car 🏎️"), android.text.TextPaint().apply {
                             color = Color.WHITE
                             textSize = dp(11).toFloat()
                         }, "message")
@@ -288,13 +297,13 @@ class CompatDemoActivity : Activity() {
 
                 val dynamic2 = SVGADynamicEntity().apply {
                     setDynamicImage(avatar2, avatarKey)
-                    setDynamicText("极客老张", android.text.TextPaint().apply {
+                    setDynamicText(SampleI18n.t("极客老张", "Alex"), android.text.TextPaint().apply {
                         color = Color.rgb(0, 220, 255)
                         textSize = dp(16).toFloat()
                         isFakeBoldText = true
                     }, nickKey)
                     if (!isKingset) {
-                        setDynamicText("送出 超级火箭 🚀", android.text.TextPaint().apply {
+                        setDynamicText(SampleI18n.t("送出 超级火箭 🚀", "Sent a rocket 🚀"), android.text.TextPaint().apply {
                             color = Color.WHITE
                             textSize = dp(11).toFloat()
                         }, "message")
@@ -307,13 +316,13 @@ class CompatDemoActivity : Activity() {
                 secondView.setVideoItem(videoItem, dynamic2)
                 secondView.startAnimation()
 
-                statusText.text = "状态：已使用 SVGADynamicEntity 成功替换两个 View 各自独立的头像 ($avatarKey) 与昵称 ($nickKey)！"
+                statusText.text = SampleI18n.t("状态：已使用 SVGADynamicEntity 成功替换两个 View 各自独立的头像 ($avatarKey) 与昵称 ($nickKey)！", "Replaced independent avatars ($avatarKey) and nicknames ($nickKey) in both views via SVGADynamicEntity.")
             }
 
             override fun onError() {
                 if (generation != loadGeneration || isDestroyed) return
                 entityActions.forEach { it.isEnabled = currentEntity?.isReleased == false }
-                statusText.text = "状态：动态解析失败"
+                statusText.text = SampleI18n.t("状态：动态解析失败", "Failed to parse dynamic animation")
             }
         })
     }

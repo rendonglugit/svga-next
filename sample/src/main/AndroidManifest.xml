@@ -1,6 +1,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET" />
     <application android:label="@string/app_name" android:theme="@android:style/Theme.Material.Light.NoActionBar">
+        <activity android:name=".RuntimeLabActivity" android:exported="false" />
         <activity android:name=".NormalPerformanceActivity" android:exported="true" />
         <activity android:name=".FullscreenPerformanceActivity" android:exported="true" />
         <activity android:name=".ListPerformanceActivity" android:exported="true" />

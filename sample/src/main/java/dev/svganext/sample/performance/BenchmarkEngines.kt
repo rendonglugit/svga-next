@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 package dev.svganext.sample.performance
 
+import dev.svganext.sample.SampleI18n
+
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
@@ -119,7 +121,7 @@ class SvgaNextBenchmarkEngine(private val context: Context) : BenchmarkEngine {
 
 class OfficialBenchmarkEngine(private val context: Context, private val cacheRepeats: Boolean = false) : BenchmarkEngine {
     override val id = if (cacheRepeats) "official-cache" else "official"
-    override val label = if (cacheRepeats) "官方 + 实体缓存" else "官方 SVGAPlayer"
+    override val label = if (cacheRepeats) SampleI18n.t("官方 + 实体缓存", "Official + entity cache") else SampleI18n.t("官方 SVGAPlayer", "Official SVGAPlayer")
     private val cache = ByteSizedCache<String, LoadedBenchmarkAnimation>(32L * 1024 * 1024,
         { it.estimatedBytes.coerceAtLeast(1L) }) { it.close() }
     private var closed = false

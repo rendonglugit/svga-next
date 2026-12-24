@@ -11,12 +11,12 @@
     <string name="nav_normal_title">1. Normal Page · Single View Baseline</string>
     <string name="nav_normal_sub">Isolated single view supporting network load, GC, step playback &amp; release</string>
     <string name="nav_fullscreen_title">2. Fullscreen · Rendering &amp; Frame Drops</string>
-    <string name="nav_fullscreen_sub">Full 1080×2400 canvas for Android Studio GPU / HWUI jank profiling</string>
+    <string name="nav_fullscreen_sub">Actual fullscreen content area for Android Studio GPU / HWUI jank profiling</string>
     <string name="nav_list_title">3. RecyclerView · List Scroll &amp; Reuse</string>
     <string name="nav_list_sub">30-item alternating sources &amp; fast flings to verify lease protection &amp; GC stability</string>
     <string name="nav_downsample_title">4. Downsample · Large Asset in Small View</string>
     <string name="nav_downsample_sub">1080p asset rendered into 64dp widget comparing Bitmap memory footprint</string>
-    <string name="section_benchmark">📊 Automated Dual-Engine Benchmark</string>
+    <string name="section_benchmark">📊 Automated three-engine benchmark</string>
     <string name="nav_benchmark_title">5. Automated Benchmark &amp; JSON Report</string>
     <string name="nav_benchmark_sub">5-round decode/draw/frame-interval &amp; memory comparison with JSON export</string>
     <string name="section_features">📦 Core Features &amp; Compatibility Demos</string>

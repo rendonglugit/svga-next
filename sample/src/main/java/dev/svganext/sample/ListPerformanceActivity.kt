@@ -60,46 +60,53 @@ class ListPerformanceActivity : Activity() {
     private var disposed = false
     private lateinit var stressButton: Button
 
-    enum class AlternateMode(val label: String, val shortDesc: String) {
-        ALL_ALTERNATING("4款动效交替 (3本地+1网络)", "心跳 ➔ 城堡 ➔ 遮罩 ➔ 保时捷 (网络)"),
-        LOCAL_ALTERNATING("3款本地交替 (心跳/城堡/遮罩)", "心跳 ➔ 城堡 ➔ 遮罩 (100% 离线)"),
-        SINGLE_HEARTBEAT("单一素材 (心跳基准)", "全部 30 个 Item 均为 heartbeat.svga")
+    enum class AlternateMode(private val zhLabel: String, private val enLabel: String, private val zhDesc: String, private val enDesc: String) {
+        ALL_ALTERNATING("4款动效交替 (3本地+1网络)", "4 mixed assets (3 local + 1 network)", "心跳 ➔ 城堡 ➔ 遮罩 ➔ 保时捷 (网络)", "Heartbeat → Castle → Matte → Porsche (network)"),
+        LOCAL_ALTERNATING("3款本地交替 (心跳/城堡/遮罩)", "3 offline assets", "心跳 ➔ 城堡 ➔ 遮罩 (100% 离线)", "Heartbeat → Castle → Matte (offline)"),
+        SINGLE_HEARTBEAT("单一素材 (心跳基准)", "Single asset (heartbeat)", "全部 30 个 Item 均为 heartbeat.svga", "All 30 items use heartbeat.svga");
+        val label get() = SampleI18n.t(zhLabel, enLabel)
+        val shortDesc get() = SampleI18n.t(zhDesc, enDesc)
     }
 
     data class FeedAnimationItem(
-        val name: String,
-        val desc: String,
+        private val zhName: String,
+        private val enName: String,
+        private val zhDesc: String,
+        private val enDesc: String,
         val runtimeSource: SvgaSource,
         val isNetwork: Boolean,
         val pathOrUrl: String
-    )
+    ) {
+        val name get() = SampleI18n.t(zhName, enName)
+        val desc get() = SampleI18n.t(zhDesc, enDesc)
+    }
 
     companion object {
         val ALL_ITEMS = listOf(
             FeedAnimationItem(
-                name = "心跳动效",
-                desc = "本地 Asset · 音频与多层矢量变换",
+                zhName = "心跳动效", enName = "Heartbeat",
+                zhDesc = "本地 Asset · 音频与多层矢量变换", enDesc = "Local asset · Audio and vector transforms",
                 runtimeSource = SvgaSource.Asset("heartbeat.svga"),
                 isNetwork = false,
                 pathOrUrl = "heartbeat.svga"
             ),
             FeedAnimationItem(
-                name = "城堡动效",
-                desc = "本地 Asset · 4.9MB 多Bitmap大图",
+                zhName = "城堡动效", enName = "Castle",
+                zhDesc = "本地 Asset · 4.9MB 多Bitmap大图", enDesc = "Local asset · Large bitmap layers",
                 runtimeSource = SvgaSource.Asset("Castle.svga"),
                 isNetwork = false,
                 pathOrUrl = "Castle.svga"
             ),
             FeedAnimationItem(
-                name = "遮罩矩形",
-                desc = "本地 Asset · Matte 遮罩图层",
+                zhName = "遮罩矩形", enName = "Matte rectangle",
+                zhDesc = "本地 Asset · Matte 遮罩图层", enDesc = "Local asset · Matte layers",
                 runtimeSource = SvgaSource.Asset("matteRect.svga"),
                 isNetwork = false,
                 pathOrUrl = "matteRect.svga"
             ),
             FeedAnimationItem(
-                name = "保时捷跑车",
-                desc = "网络 URL · 官方 Samples 动效",
+                zhName = "保时捷跑车", enName = "Porsche",
+                zhDesc = "网络 URL · 官方 Samples 动效", enDesc = "Network URL · Upstream sample",
                 runtimeSource = SvgaSource.Url("https://cdn.jsdelivr.net/gh/yyued/SVGA-Samples@master/posche.svga"),
                 isNetwork = true,
                 pathOrUrl = "https://cdn.jsdelivr.net/gh/yyued/SVGA-Samples@master/posche.svga"
@@ -119,9 +126,18 @@ class ListPerformanceActivity : Activity() {
             AlternateMode.SINGLE_HEARTBEAT -> SINGLE_ITEMS
         }
 
+    private var wasChinese = false
+
+    override fun onResume() {
+        super.onResume()
+        SampleI18n.init(this)
+        if (wasChinese != SampleI18n.isZh) recreate()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         SampleI18n.init(this)
+        wasChinese = SampleI18n.isZh
         svgaNextLoader = SvgaLoader(this)
         dev.svganext.player.SVGASoundManager.init()
         dev.svganext.player.SVGASoundManager.setVolume(0f)
@@ -145,6 +161,7 @@ class ListPerformanceActivity : Activity() {
             text = SampleI18n.t("列表压力测试", "List stress test"); textSize = 18f; setTextColor(DemoUi.ink)
             setPadding(dp(8), 0, 0, 0)
         }, LinearLayout.LayoutParams(0, -2, 1f))
+        titleRow.addView(DemoUi.language(this), LinearLayout.LayoutParams(-2, -2))
         header.addView(titleRow)
         header.addView(TextView(this).apply {
             text = SampleI18n.t("原图解码 · 等尺寸视口 · 静音音频准备", "Original decode · equal viewport · muted audio preparation")
@@ -157,12 +174,12 @@ class ListPerformanceActivity : Activity() {
             setPadding(0, dp(8), 0, dp(4))
         }
         btnSvgaNext = Button(this).apply {
-            text = "SVGA-Next (缓存租借复用)"
+            text = SampleI18n.t("SVGA-Next (缓存租借复用)", "SVGA-Next (leased cache)")
             textSize = 11f
             setOnClickListener { switchEngine(Engine.NEXT) }
         }
         btnOfficial = Button(this).apply {
-            text = "官方 (无缓存各自分配)"
+            text = SampleI18n.t("官方 (无缓存各自分配)", "Official (no entity cache)")
             textSize = 11f
             setOnClickListener { switchEngine(Engine.OFFICIAL) }
         }
@@ -189,7 +206,7 @@ class ListPerformanceActivity : Activity() {
             setOnClickListener {
                 Log.i(LOG_TAG, ">>> LIST_FORCED_GC <<<")
                 BenchmarkGcHelper.forceGcAndStabilize {
-                    Toast.makeText(this@ListPerformanceActivity, "GC 完成，基准堆：${it.javaHeapBytes / 1048576} MiB", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this@ListPerformanceActivity, SampleI18n.t("GC 完成，基准堆：${it.javaHeapBytes / 1048576} MiB", "GC complete · Java heap: ${it.javaHeapBytes / 1048576} MiB"), Toast.LENGTH_SHORT).show()
                 }
             }
         }, LinearLayout.LayoutParams(0, dp(38), 1f))
@@ -267,7 +284,7 @@ class ListPerformanceActivity : Activity() {
         }
         updateModeButtonText()
         Log.i(LOG_TAG, ">>> LIST_MODE_CHANGED: ${currentMode.name} <<<")
-        Toast.makeText(this, "素材模式已切换: ${currentMode.label}", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, SampleI18n.t("素材模式已切换: ${currentMode.label}", "Asset mode: ${currentMode.label}"), Toast.LENGTH_SHORT).show()
         bindAdapter()
     }
 
@@ -424,7 +441,7 @@ class ListPerformanceActivity : Activity() {
                     onFirstFrameDrawn = { _, millis ->
                         if (stressRunning && firstDrawSamples.size < 4096) firstDrawSamples.add(millis)
                     }
-                    onLoadError = { if (stressRunning) loadFailures++; holder.descView.text = "加载失败 · ${it.javaClass.simpleName}" }
+                    onLoadError = { if (stressRunning) loadFailures++; holder.descView.text = SampleI18n.t("加载失败 · ${it.javaClass.simpleName}", "Load failed · ${it.javaClass.simpleName}") }
                     viewportVisible = isVisibleHolder(holder)
                     bind(loader, req)
                 }
@@ -508,11 +525,11 @@ class ListPerformanceActivity : Activity() {
                 } catch (failure: Exception) {
                     clearOfficial(holder)
                     if (stressRunning) loadFailures++
-                    holder.descView.text = "播放失败 · ${failure.javaClass.simpleName}"
+                    holder.descView.text = SampleI18n.t("播放失败 · ${failure.javaClass.simpleName}", "Playback failed · ${failure.javaClass.simpleName}")
                 }
             }, onFailure = {
                 if (stressRunning) loadFailures++
-                holder.descView.text = "加载失败 · ${it.javaClass.simpleName}"
+                holder.descView.text = SampleI18n.t("加载失败 · ${it.javaClass.simpleName}", "Load failed · ${it.javaClass.simpleName}")
             })
         }
         if (!received) holder.officialCancel = handle
@@ -540,15 +557,15 @@ class ListPerformanceActivity : Activity() {
                     val s = svgaNextLoader?.stats()
                     val live = svgaNextLoader?.liveResourceStats()
                     val diag = svgaNextLoader?.diagnostics()
-                    "缓存: ${s?.entryCount ?: 0} 个 / ${(s?.cachedBytes ?: 0) / 1024} KiB | 存活实体: ${live?.entityCount ?: 0} / ${(live?.estimatedBytes ?: 0) / 1024} KiB\n" +
-                        "命中 ${diag?.cacheHits ?: 0} · 合并 ${diag?.coalescedRequests ?: 0} · 在途 ${diag?.activeFlights ?: 0} · 拒绝 ${diag?.rejectedDecodes ?: 0} · 取消 ${diag?.cancelledRequests ?: 0}"
+                    SampleI18n.t("缓存: ${s?.entryCount ?: 0} 个 / ${(s?.cachedBytes ?: 0) / 1024} KiB | 存活实体: ${live?.entityCount ?: 0} / ${(live?.estimatedBytes ?: 0) / 1024} KiB\n", "Cache: ${s?.entryCount ?: 0} entries / ${(s?.cachedBytes ?: 0) / 1024} KiB | Live entities: ${live?.entityCount ?: 0} / ${(live?.estimatedBytes ?: 0) / 1024} KiB\n") +
+                        SampleI18n.t("命中 ${diag?.cacheHits ?: 0} · 合并 ${diag?.coalescedRequests ?: 0} · 在途 ${diag?.activeFlights ?: 0} · 拒绝 ${diag?.rejectedDecodes ?: 0} · 取消 ${diag?.cancelledRequests ?: 0}", "Hits ${diag?.cacheHits ?: 0} · Coalesced ${diag?.coalescedRequests ?: 0} · In flight ${diag?.activeFlights ?: 0} · Rejected ${diag?.rejectedDecodes ?: 0} · Cancelled ${diag?.cancelledRequests ?: 0}")
                 } else if (engine == Engine.OFFICIAL_CACHE) {
-                    "官方实体缓存: ${(officialEngine?.cachedBytes() ?: 0L) / 1024} KiB"
+                    SampleI18n.t("官方实体缓存: ${(officialEngine?.cachedBytes() ?: 0L) / 1024} KiB", "Official entity cache: ${(officialEngine?.cachedBytes() ?: 0L) / 1024} KiB")
                 } else {
-                    "无实体内存缓存"
+                    SampleI18n.t("无实体内存缓存", "No entity memory cache")
                 }
                 val engineLabel = engine.title()
-                hudText.text = "📊 当前: $engineLabel  |  模式: ${currentMode.shortDesc}\n$cacheInfo\n💾 Java堆: ${String.format(Locale.US, "%.1f", heapMiB)} MB  |  Native堆: ${String.format(Locale.US, "%.1f", nativeMiB)} MB"
+                hudText.text = SampleI18n.t("📊 当前: $engineLabel  |  模式: ${currentMode.shortDesc}\n$cacheInfo\n💾 Java堆: ${String.format(Locale.US, "%.1f", heapMiB)} MB  |  Native堆: ${String.format(Locale.US, "%.1f", nativeMiB)} MB", "Engine: $engineLabel | Mode: ${currentMode.shortDesc}\n$cacheInfo\nJava heap: ${String.format(Locale.US, "%.1f", heapMiB)} MB | Native heap: ${String.format(Locale.US, "%.1f", nativeMiB)} MB")
                 if (stressRunning) Log.i(LOG_TAG, "STRESS_SAMPLE javaMiB=$heapMiB nativeMiB=$nativeMiB $cacheInfo")
                 handler.postDelayed(this, 500)
             }

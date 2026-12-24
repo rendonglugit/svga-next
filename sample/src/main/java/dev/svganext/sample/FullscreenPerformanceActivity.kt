@@ -42,11 +42,22 @@ class FullscreenPerformanceActivity : Activity() {
     private var currentFps = 0.0
     private var currentSourceFps = 0
 
+    private var useNetwork = false
+    private val assetName = "Castle.svga"
     private val assetUrl = "https://cdn.jsdelivr.net/gh/yyued/SVGA-Samples@master/posche.svga"
+
+    private var wasChinese = false
+
+    override fun onResume() {
+        super.onResume()
+        SampleI18n.init(this)
+        if (wasChinese != SampleI18n.isZh) recreate()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         SampleI18n.init(this)
+        wasChinese = SampleI18n.isZh
         requestWindowFeature(Window.FEATURE_NO_TITLE)
         window.setFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN, WindowManager.LayoutParams.FLAG_FULLSCREEN)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -74,7 +85,7 @@ class FullscreenPerformanceActivity : Activity() {
             setOnClickListener { switchEngine(true) }
         }
         btnOfficial = Button(this).apply {
-            text = "官方"
+            text = SampleI18n.t("官方", "Official")
             textSize = 11f
             setOnClickListener { switchEngine(false) }
         }
@@ -84,12 +95,12 @@ class FullscreenPerformanceActivity : Activity() {
             setOnClickListener {
                 Log.i(LOG_TAG, ">>> FULLSCREEN FORCED GC <<<")
                 BenchmarkGcHelper.forceGcAndStabilize {
-                    Toast.makeText(this@FullscreenPerformanceActivity, "GC 完成，基准堆：${it.javaHeapBytes / 1048576} MiB", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this@FullscreenPerformanceActivity, SampleI18n.t("GC 完成，基准堆：${it.javaHeapBytes / 1048576} MiB", "GC complete · Java heap: ${it.javaHeapBytes / 1048576} MiB"), Toast.LENGTH_SHORT).show()
                 }
             }
         }
         val btnClose = Button(this).apply {
-            text = "返回"
+            text = SampleI18n.t("返回", "Back")
             textSize = 11f
             setOnClickListener { finish() }
         }
@@ -114,7 +125,7 @@ class FullscreenPerformanceActivity : Activity() {
         }
 
         statusText = TextView(this).apply {
-            text = "全屏大画幅渲染 · 打开 Android Studio HWUI 查看 GPU 绘制条"
+            text = SampleI18n.t("全屏大画幅渲染 · 打开 Android Studio HWUI 查看 GPU 绘制条", "Fullscreen rendering · use Android Studio HWUI GPU rendering tools")
             setTextColor(Color.rgb(180, 210, 255))
             textSize = 11f
         }
@@ -125,9 +136,26 @@ class FullscreenPerformanceActivity : Activity() {
         bottomBar.addView(statusText)
         bottomBar.addView(hudText)
 
-        root.addView(topBar, topLp)
+        val controls = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(topBar, LinearLayout.LayoutParams(-1, -2))
+            val options = LinearLayout(this@FullscreenPerformanceActivity).apply {
+                addView(Button(this@FullscreenPerformanceActivity).apply {
+                    text = SampleI18n.t("本地素材 · Castle", "Local asset · Castle")
+                    setOnClickListener {
+                        useNetwork = !useNetwork
+                        text = if (useNetwork) SampleI18n.t("网络素材 · Porsche", "Network asset · Porsche")
+                        else SampleI18n.t("本地素材 · Castle", "Local asset · Castle")
+                        loadFullscreenAnimation()
+                    }
+                }, LinearLayout.LayoutParams(0, -2, 1f))
+                addView(DemoUi.language(this@FullscreenPerformanceActivity), LinearLayout.LayoutParams(-2, -2))
+            }
+            addView(options, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
+        }
+        root.addView(controls, topLp)
         root.addView(bottomBar, bottomLp)
-        DemoUi.polish(topBar, dark = true)
+        DemoUi.polish(controls, dark = true)
         setContentView(root)
 
         updateButtonStyles()
@@ -136,10 +164,10 @@ class FullscreenPerformanceActivity : Activity() {
     }
 
     private fun switchEngine(svgaNext: Boolean) {
-        if (isSvgaNext == svgaNext && !statusText.text.startsWith("加载失败")) return
+        if (isSvgaNext == svgaNext && !statusText.text.startsWith(SampleI18n.t("加载失败", "Load failed"))) return
         isSvgaNext = svgaNext
         Log.i(LOG_TAG, ">>> FULLSCREEN_SWITCH_ENGINE: ${if (isSvgaNext) "SVGA-Next" else "Official"} <<<")
-        Toast.makeText(this, "全屏已切换为: ${if (isSvgaNext) "SVGA-Next" else "官方 SVGAPlayer"}", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, SampleI18n.t("全屏已切换为: ", "Fullscreen engine: ") + if (isSvgaNext) "SVGA-Next" else SampleI18n.t("官方 SVGAPlayer", "Official SVGAPlayer"), Toast.LENGTH_SHORT).show()
         updateButtonStyles()
         loadFullscreenAnimation()
     }
@@ -148,12 +176,12 @@ class FullscreenPerformanceActivity : Activity() {
         if (isSvgaNext) {
             btnSvgaNext.text = "🟢 SVGA-Next"
             DemoUi.styleButton(btnSvgaNext, true)
-            btnOfficial.text = "⚪ 官方"
+            btnOfficial.text = SampleI18n.t("⚪ 官方", "Official")
             DemoUi.styleButton(btnOfficial, true, Color.rgb(54, 66, 79))
         } else {
             btnSvgaNext.text = "⚪ SVGA-Next"
             DemoUi.styleButton(btnSvgaNext, true, Color.rgb(54, 66, 79))
-            btnOfficial.text = "🔵 官方"
+            btnOfficial.text = SampleI18n.t("🔵 官方", "Official ✓")
             DemoUi.styleButton(btnOfficial, true, DemoUi.officialSelected)
         }
     }
@@ -170,7 +198,7 @@ class FullscreenPerformanceActivity : Activity() {
 
         val dm = resources.displayMetrics
         val (w, h) = Pair(dm.widthPixels, dm.heightPixels)
-        statusText.text = "全屏画布：${w}×${h} px · 正在加载网络保时捷动画…"
+        statusText.text = SampleI18n.t("全屏画布：${w}×${h} px · 正在加载 ", "Fullscreen canvas: ${w}×${h} px · Loading ") + if (useNetwork) "Porsche (URL)" else assetName
 
         if (isSvgaNext) {
             val player = object : SVGAImageView(this) {
@@ -186,7 +214,7 @@ class FullscreenPerformanceActivity : Activity() {
 
             val parser = SVGAParser(this)
             parser.setFrameSize(w, h)
-            parser.decodeFromURL(URL(assetUrl), object : SVGAParser.ParseCompletion {
+            val callback = object : SVGAParser.ParseCompletion {
                 override fun onComplete(videoItem: SVGAVideoEntity) {
                     runOnUiThread {
                         if (svgaNextPlayer === player) {
@@ -196,12 +224,13 @@ class FullscreenPerformanceActivity : Activity() {
                             currentFps = 0.0
                             player.setVideoItem(videoItem)
                             player.startAnimation()
-                            statusText.text = "全屏 SVGA-Next 正在全速绘制 · FPS: ${videoItem.FPS} · 硬件加速: ${player.isHardwareAccelerated}"
+                            statusText.text = SampleI18n.t("全屏 SVGA-Next 正在全速绘制 · FPS: ${videoItem.FPS} · 硬件加速: ${player.isHardwareAccelerated}", "SVGA-Next fullscreen · FPS: ${videoItem.FPS} · Hardware accelerated: ${player.isHardwareAccelerated}")
                         } else videoItem.clear()
                     }
                 }
-                override fun onError() { runOnUiThread { if (svgaNextPlayer === player) statusText.text = "加载失败 · 检查网络后切换引擎重试" } }
-            })
+                override fun onError() { runOnUiThread { if (svgaNextPlayer === player) statusText.text = SampleI18n.t("加载失败 · 点击当前引擎重试", "Load failed · Tap the current engine to retry") } }
+            }
+            if (useNetwork) parser.decodeFromURL(URL(assetUrl), callback) else parser.decodeFromAssets(assetName, callback)
         } else {
             val player = object : OfficialView(this) {
                 override fun onDraw(canvas: android.graphics.Canvas) {
@@ -216,7 +245,7 @@ class FullscreenPerformanceActivity : Activity() {
 
             val parser = OfficialParser(this)
             parser.setFrameSize(w, h)
-            parser.decodeFromURL(URL(assetUrl), object : OfficialParser.ParseCompletion {
+            val callback = object : OfficialParser.ParseCompletion {
                 override fun onComplete(videoItem: OfficialVideo) {
                     runOnUiThread {
                         if (officialPlayer === player) {
@@ -226,12 +255,13 @@ class FullscreenPerformanceActivity : Activity() {
                             currentFps = 0.0
                             player.setVideoItem(videoItem)
                             player.startAnimation()
-                            statusText.text = "全屏 官方 正在全速绘制 · FPS: ${videoItem.FPS} · 硬件加速: ${player.isHardwareAccelerated}"
+                            statusText.text = SampleI18n.t("全屏 官方 正在全速绘制 · FPS: ${videoItem.FPS} · 硬件加速: ${player.isHardwareAccelerated}", "Official fullscreen · FPS: ${videoItem.FPS} · Hardware accelerated: ${player.isHardwareAccelerated}")
                         } else videoItem.clear()
                     }
                 }
-                override fun onError() { runOnUiThread { if (officialPlayer === player) statusText.text = "加载失败 · 检查网络后切换引擎重试" } }
-            })
+                override fun onError() { runOnUiThread { if (officialPlayer === player) statusText.text = SampleI18n.t("加载失败 · 点击当前引擎重试", "Load failed · Tap the current engine to retry") } }
+            }
+            if (useNetwork) parser.decodeFromURL(URL(assetUrl), callback) else parser.decodeFromAssets(assetName, callback)
         }
     }
 
@@ -254,7 +284,7 @@ class FullscreenPerformanceActivity : Activity() {
                 } else {
                     "${String.format(java.util.Locale.US, "%.1f", currentFps)} FPS"
                 }
-                hudText.text = "⚡ 实时绘制: $fpsText  |  💾 Java堆: ${String.format(java.util.Locale.US, "%.1f", heapMiB)} MB  |  Native: ${String.format(java.util.Locale.US, "%.1f", nativeMiB)} MB"
+                hudText.text = SampleI18n.t("⚡ 实时绘制: $fpsText  |  💾 Java堆: ${String.format(java.util.Locale.US, "%.1f", heapMiB)} MB  |  Native: ${String.format(java.util.Locale.US, "%.1f", nativeMiB)} MB", "Actual draws: $fpsText  |  Java heap: ${String.format(java.util.Locale.US, "%.1f", heapMiB)} MB  |  Native heap: ${String.format(java.util.Locale.US, "%.1f", nativeMiB)} MB")
                 handler.postDelayed(this, 500)
             }
         }

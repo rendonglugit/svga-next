@@ -50,3 +50,7 @@ Lint 的 8 项 warning 包括较旧的绘制反射、旧 SDK 条件和静态解�
 - Maven Central 0.1.4（P0，source commit `df391209`）：[发布工作流](https://github.com/rendonglugit/svga-next/actions/runs/51612214048) Central PUBLISHED；四模块实际下载，POM 内部依赖版本、JAR/AAR 结构及 SHA1 校验通过。
 - main 的 P1/P2 与 Demo（0.1.5-SNAPSHOT，未发布）：core 32、player 76、runtime 39、compat 15、sample 17，合计 **179 项 JVM/Robolectric 测试，0 failures / 0 errors / 0 skipped**。新增针对 matte 像素与 scratch 复用、dash cache、前台/预取合并与取消、宿主视口、首个 CPU draw 回调及 Demo 工作台控件选择的回归断言。源码边界检查 166 个文件通过。
 - 真实 Android 设备录制、FrameTimeline 性能、系统主题及完整业务素材/音频时序尚未验收；历史设备结果及首版 JSON 不冒充本次数据。测量协议见 [P1/P2](P1-P2.md)。
+
+### English Demo and Runtime Lab follow-up
+
+The Gradle `debugRuntimeClasspath` report resolved the sample's runtime, player, core and substituted upstream coordinate to local project modules, and kept `benchmark-upstream` as a separate official comparator. The English regression traverses **nine** setup screens and spinner choices (no actual network or playback I/O in that test), checks persisted locale and locale-dependent labels; the Runtime Lab test checks cancellation before speculative dispatch and reports only observed values. Full local test result: core 32, player 76, runtime 39, compat 15, sample 20 = **182 passed, 0 failed/errors/skipped**; source audit 169 files. Android device screenshots and actual device performance remain unverified. See [English demo guide](DEMO.md) and [Android Weekly notes](ANDROID-WEEKLY.md).

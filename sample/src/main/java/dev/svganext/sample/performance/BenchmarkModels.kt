@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 package dev.svganext.sample.performance
 
+import dev.svganext.sample.SampleI18n
+
 import android.os.Debug
 import android.os.Handler
 import android.os.Looper
@@ -10,6 +12,13 @@ import org.json.JSONObject
 import java.net.URL
 import java.util.concurrent.Executors
 import kotlin.math.ceil
+
+internal fun localizedEngineLabel(id: String): String = when (id) {
+    "svga-next", "readable", "next" -> "SVGA-Next"
+    "official" -> SampleI18n.t("官方 SVGAPlayer", "Official SVGAPlayer")
+    "official-cache" -> SampleI18n.t("官方 + 实体缓存", "Official + entity cache")
+    else -> id
+}
 
 sealed class BenchmarkSource {
     abstract val key: String
@@ -30,22 +39,24 @@ sealed class BenchmarkSource {
     }
 
     companion object {
-        val DEFAULT_SOURCES = listOf(
-            Network("https://cdn.jsdelivr.net/gh/yyued/SVGA-Samples@master/posche.svga", "官方网络 · 保时捷 (posche.svga)"),
-            Network("https://cdn.jsdelivr.net/gh/yyued/SVGA-Samples@master/kingset.svga", "官方网络 · 国王 (kingset.svga)"),
-            Network("https://cdn.jsdelivr.net/gh/yyued/SVGA-Samples@master/PinCoach.svga", "官方网络 · 教学 (PinCoach.svga)"),
-            Asset("heartbeat.svga", "本地 Asset · 心跳 (heartbeat)"),
-            Asset("matteRect.svga", "本地 Asset · 遮罩 (matteRect)"),
-            Asset("Castle.svga", "本地 Asset · 城堡 (Castle)")
+        val DEFAULT_SOURCES get() = listOf(
+            Network("https://cdn.jsdelivr.net/gh/yyued/SVGA-Samples@master/posche.svga", SampleI18n.t("官方网络 · 保时捷 (posche.svga)", "Upstream network · Porsche (posche.svga)")),
+            Network("https://cdn.jsdelivr.net/gh/yyued/SVGA-Samples@master/kingset.svga", SampleI18n.t("官方网络 · 国王 (kingset.svga)", "Upstream network · Kingset (kingset.svga)")),
+            Network("https://cdn.jsdelivr.net/gh/yyued/SVGA-Samples@master/PinCoach.svga", SampleI18n.t("官方网络 · 教学 (PinCoach.svga)", "Upstream network · PinCoach (PinCoach.svga)")),
+            Asset("heartbeat.svga", SampleI18n.t("本地 Asset · 心跳 (heartbeat)", "Local asset · Heartbeat")),
+            Asset("matteRect.svga", SampleI18n.t("本地 Asset · 遮罩 (matteRect)", "Local asset · Matte rectangle")),
+            Asset("Castle.svga", SampleI18n.t("本地 Asset · 城堡 (Castle)", "Local asset · Castle"))
         )
     }
 }
 
-enum class BenchmarkScenario(val label: String, val description: String) {
-    NORMAL("普通页面", "标准尺寸单 View 播放"),
-    FULLSCREEN("全屏内容区", "实际全屏内容区绘制，记录真实 View 尺寸"),
-    LIST("六 View 共播", "同一已解析实体并发绘制，不代表列表滚动或同时解码"),
-    DOWNSAMPLE_WIDGET("大图小控件", "64×64 dp 小控件测试降采样解码")
+enum class BenchmarkScenario(private val zhLabel: String, private val enLabel: String, private val zhDescription: String, private val enDescription: String) {
+    NORMAL("普通页面", "Single view", "标准尺寸单 View 播放", "Standard-size single-view playback"),
+    FULLSCREEN("全屏内容区", "Fullscreen content", "实际全屏内容区绘制，记录真实 View 尺寸", "Render the fullscreen content area; record actual view dimensions"),
+    LIST("六 View 共播", "Six shared views", "同一已解析实体并发绘制，不代表列表滚动或同时解码", "Shared decoded entity; not scrolling or concurrent decode"),
+    DOWNSAMPLE_WIDGET("大图小控件", "Small widget", "64×64 dp 小控件测试降采样解码", "64 × 64 dp target-size decode");
+    val label: String get() = SampleI18n.t(zhLabel, enLabel)
+    val description: String get() = SampleI18n.t(zhDescription, enDescription)
 }
 
 data class BenchmarkConfig(

@@ -76,7 +76,9 @@
 ./gradlew :sample:assembleDebug :svga-player:assembleRelease :svga-runtime:assembleRelease :svga-compat:assembleRelease
 ```
 
-示例 APK 位于 `sample/build/outputs/apk/debug/sample-debug.apk`。包含：
+示例 APK 位于 `sample/build/outputs/apk/debug/sample-debug.apk`，直接依赖本工程 P1/P2 模块，首页可持久切换英文/简体中文。详见 [英文演示验收指南](docs/DEMO.md)。
+- **Next Runtime Lab**：真实验证同源合并、缓存、预取、视口所有权、准备回调及首个 CPU draw 观测，不伪造 FPS。
+- 其它示例：
 - **Profiler 专项实验室（main）**：单 View、全屏、64dp 小控件，及三引擎 30 秒本地混合 RecyclerView 压测，统一原图解码与视口。
 - **三引擎对比报告**：Next、官方 `662d0dc`、官方+实体缓存，支持 JSON 导出、P95/P99 CPU 观测以及独立 [Perfetto 采集流程](docs/P1-P2.md)。
 - **动态元素替换演示（`DynamicDemoActivity`）**：动态头像、通过标准 `setDynamicImage` 承载长昵称自适应缩小与 SVIP 徽章、图层显隐（`setHidden`）、点击热区（`setClickArea`）与双 View 独立实例隔离。

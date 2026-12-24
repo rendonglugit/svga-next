@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 package dev.svganext.sample.performance
 
+import dev.svganext.sample.SampleI18n
+
 import android.app.Activity
 import android.content.pm.ApplicationInfo
 import android.os.Build
@@ -57,7 +59,7 @@ class BenchmarkRunner internal constructor(
         engineOrder = if (svgaNextFirst) engines else engines.reversed()
         when (val source = config.source) {
             is BenchmarkSource.Asset -> {
-                progress("读取测试资源…")
+                progress(SampleI18n.t("读取测试资源…", "Reading benchmark asset…"))
                 background.execute {
                     val hash = runCatching {
                         val digest = MessageDigest.getInstance("SHA-256")
@@ -82,7 +84,7 @@ class BenchmarkRunner internal constructor(
     }
 
     private fun prepareRun() {
-        progress("基准归一化：执行 GC…")
+        progress(SampleI18n.t("基准归一化：执行 GC…", "Normalizing baseline with GC…"))
         BenchmarkGcHelper.forceGcAndStabilize(background) {
             if (!active.get()) return@forceGcAndStabilize
             measureEngine(0)
@@ -98,15 +100,15 @@ class BenchmarkRunner internal constructor(
             it.clearDiskCache()
         }
         val engine = engineOrder[index]
-        progress("${engine.label} · 深度 GC 归一化")
+        progress(SampleI18n.t("${engine.label} · 深度 GC 归一化", "${engine.label} · Normalizing memory with GC"))
         BenchmarkGcHelper.forceGcAndStabilize(background) { baseline ->
             if (!active.get()) return@forceGcAndStabilize
             val before = baseline
-            progress("${engine.label} · 内核预热")
+            progress(SampleI18n.t("${engine.label} · 内核预热", "${engine.label} · Warming up decoder"))
             load(engine, repeated = false) { warm, _ ->
                 warm.close()
                 val kernel = ArrayList<Double>()
-                progress("${engine.label} · 内核解析 ${config.samples} 轮")
+                progress(SampleI18n.t("${engine.label} · 内核解析 ${config.samples} 轮", "${engine.label} · Decoding ${config.samples} samples"))
                 fun trial() {
                     load(engine, repeated = false) { loaded, millis ->
                         kernel.add(millis)
@@ -134,12 +136,12 @@ class BenchmarkRunner internal constructor(
     }
 
     private fun measureRepeated(engine: BenchmarkEngine, done: (List<Double>) -> Unit) {
-        progress("${engine.label} · 重复加载预热")
+        progress(SampleI18n.t("${engine.label} · 重复加载预热", "${engine.label} · Warming up repeat loads"))
         engine.clearCache()
         load(engine, repeated = true) { warm, _ ->
             warm.close()
             val samples = ArrayList<Double>()
-            progress("${engine.label} · 重复加载 ${config.samples} 轮")
+            progress(SampleI18n.t("${engine.label} · 重复加载 ${config.samples} 轮", "${engine.label} · Repeat loading ${config.samples} samples"))
             fun trial() {
                 load(engine, repeated = true) { value, millis ->
                     samples.add(millis); value.close()
@@ -154,7 +156,7 @@ class BenchmarkRunner internal constructor(
         val token = ++phase
         val begin = System.nanoTime()
         var received = false
-        val timeout = Runnable { if (active.get() && token == phase && !received) fail(IllegalStateException("${engine.label} 加载超过 30 秒")) }
+        val timeout = Runnable { if (active.get() && token == phase && !received) fail(IllegalStateException(SampleI18n.t("${engine.label} 加载超过 30 秒", "${engine.label} load exceeded 30 seconds"))) }
         handler.postDelayed(timeout, 30_000)
         val callback: (Result<LoadedBenchmarkAnimation>) -> Unit = callback@{ result ->
             check(Looper.myLooper() == Looper.getMainLooper())
@@ -172,7 +174,7 @@ class BenchmarkRunner internal constructor(
     }
 
     private fun render(engine: BenchmarkEngine, loaded: LoadedBenchmarkAnimation, done: (RenderMeasurements) -> Unit) {
-        progress("${engine.label} · [${config.scenario.label}] 播放采样 ${config.playbackMillis / 1000.0} 秒")
+        progress(SampleI18n.t("${engine.label} · [${config.scenario.label}] 播放采样 ${config.playbackMillis / 1000.0} 秒", "${engine.label} · [${config.scenario.label}] Sampling playback for ${config.playbackMillis / 1000.0}s"))
         val draws = DrawRecorder()
         recorder = draws
         preview.removeAllViews()
@@ -244,7 +246,7 @@ class BenchmarkRunner internal constructor(
                 Choreographer.getInstance().removeFrameCallback(callback)
                 frameCallback = null
                 val result = draws.finish()
-                if (result.draws == 0) fail(IllegalStateException("${engine.label} 未产生可见绘制，结果不可用于比较"))
+                if (result.draws == 0) fail(IllegalStateException(SampleI18n.t("${engine.label} 未产生可见绘制，结果不可用于比较", "${engine.label} produced no visible draws; result cannot be compared")))
                 else done(result)
             }, config.playbackMillis)
         }, 250)

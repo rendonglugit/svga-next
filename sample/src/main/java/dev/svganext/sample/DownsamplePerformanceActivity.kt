@@ -34,9 +34,18 @@ class DownsamplePerformanceActivity : Activity() {
 
     private val assetName = "Castle.svga" // 城堡大图动画素材
 
+    private var wasChinese = false
+
+    override fun onResume() {
+        super.onResume()
+        SampleI18n.init(this)
+        if (wasChinese != SampleI18n.isZh) recreate()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         SampleI18n.init(this)
+        wasChinese = SampleI18n.isZh
         val body = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), dp(16), dp(16), dp(16))
@@ -44,10 +53,10 @@ class DownsamplePerformanceActivity : Activity() {
         }
         val scroll = ScrollView(this).apply { isFillViewport = true; fitsSystemWindows = true; addView(body) }
 
-        body.addView(DemoUi.back(this), LinearLayout.LayoutParams(-2, -2))
-        body.addView(TextView(this).apply { text = "大图小控件 · 降采样对比"; textSize = 22f; setTextColor(Color.rgb(24, 34, 52)) })
+        body.addView(DemoUi.navigation(this), LinearLayout.LayoutParams(-1, -2))
+        body.addView(TextView(this).apply { text = SampleI18n.t("大图小控件 · 降采样对比", "Large asset, small view · Downsampling"); textSize = 22f; setTextColor(Color.rgb(24, 34, 52)) })
         body.addView(TextView(this).apply {
-            text = "高分辨率素材渲染进 64×64 dp 小控件。在 Android Studio Heap Dump 中搜索 Bitmap 对比内存分配。"
+            text = SampleI18n.t("高分辨率素材渲染进 64×64 dp 小控件。在 Android Studio Heap Dump 中搜索 Bitmap 对比内存分配。", "Render a high-resolution asset in a 64 × 64 dp view. Inspect Bitmap allocations in an Android Studio heap dump.")
             textSize = 12f
             setTextColor(DemoUi.secondary)
         })
@@ -58,17 +67,17 @@ class DownsamplePerformanceActivity : Activity() {
             setPadding(0, dp(10), 0, dp(8))
         }
         btnRow.addView(Button(this).apply {
-            text = "1. 强制 GC 归一化"
+            text = SampleI18n.t("1. 强制 GC 归一化", "1. Normalize with GC")
             textSize = 11f
             setOnClickListener {
                 Log.i(LOG_TAG, ">>> DOWNSAMPLE_FORCED_GC <<<")
                 BenchmarkGcHelper.forceGcAndStabilize {
-                    Toast.makeText(this@DownsamplePerformanceActivity, "GC 完成，基准内存：${it.javaHeapBytes / 1048576} MiB", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this@DownsamplePerformanceActivity, SampleI18n.t("GC 完成，基准内存：${it.javaHeapBytes / 1048576} MiB", "GC complete · Java heap: ${it.javaHeapBytes / 1048576} MiB"), Toast.LENGTH_SHORT).show()
                 }
             }
         }, LinearLayout.LayoutParams(0, dp(42), 1f))
         btnRow.addView(Button(this).apply {
-            text = "2. 重新加载对比"
+            text = SampleI18n.t("2. 重新加载对比", "2. Reload both")
             textSize = 11f
             setOnClickListener { loadBoth() }
         }, LinearLayout.LayoutParams(0, dp(42), 1f))
@@ -87,7 +96,7 @@ class DownsamplePerformanceActivity : Activity() {
         body.addView(hudText, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(12) })
 
         // 卡片 1: SVGA-Next (降采样)
-        val cardSvgaNext = makeCard("🟢 SVGA-Next · 开启目标尺寸降采样")
+        val cardSvgaNext = makeCard(SampleI18n.t("🟢 SVGA-Next · 开启目标尺寸降采样", "SVGA-Next · Target-size downsampling"))
         svgaNextContainer = FrameLayout(this).apply {
             layoutParams = LinearLayout.LayoutParams(dp(64), dp(64)).apply { gravity = Gravity.CENTER_HORIZONTAL; topMargin = dp(8); bottomMargin = dp(8) }
             background = GradientDrawable().apply { setColor(Color.rgb(240, 245, 240)); setStroke(dp(1), Color.rgb(46, 139, 87)); cornerRadius = dp(4).toFloat() }
@@ -98,7 +107,7 @@ class DownsamplePerformanceActivity : Activity() {
         body.addView(cardSvgaNext, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(12) })
 
         // 卡片 2: 官方 SVGAPlayer (默认未传 frameSize)
-        val cardOfficial = makeCard("🔵 官方 SVGAPlayer · 默认未传 frameSize（全量解码）")
+        val cardOfficial = makeCard(SampleI18n.t("🔵 官方 SVGAPlayer · 默认未传 frameSize（全量解码）", "Official SVGAPlayer · Default full-resolution decode"))
         officialContainer = FrameLayout(this).apply {
             layoutParams = LinearLayout.LayoutParams(dp(64), dp(64)).apply { gravity = Gravity.CENTER_HORIZONTAL; topMargin = dp(8); bottomMargin = dp(8) }
             background = GradientDrawable().apply { setColor(Color.rgb(240, 245, 252)); setStroke(dp(1), Color.rgb(30, 144, 255)); cornerRadius = dp(4).toFloat() }
@@ -110,12 +119,12 @@ class DownsamplePerformanceActivity : Activity() {
 
         // Profiler 指引
         body.addView(TextView(this).apply {
-            text = "💡 Android Studio Profiler 监测指引：\n" +
-                    "1. 在 Android Studio 打开 Profiler -> 选择当前 App 进程。\n" +
-                    "2. 点击 Memory 区域进入内存分析界面。\n" +
-                    "3. 点击「Capture Heap Dump」转储堆内存。\n" +
-                    "4. 在类列表搜索「android.graphics.Bitmap」并按 Native Size 或 Alloc Size 排序。\n" +
-                    "5. 您将清晰看到：按 64dp 降采样后的小尺寸 Bitmap 与默认未约束尺寸的全分辨率 Bitmap 之间的内存差距（显式单次降采样可直接在 SVGAParser 上调用 setFrameSize；SvgaLoader / ManagedSvgaImageView 默认共享原图，SMALL / MEDIUM 为可选固定采样档，不应为每个像素尺寸创建独立缓存）。"
+            text = SampleI18n.t("💡 Android Studio Profiler 监测指引：\n", "Android Studio Profiler guide:\n") +
+                    SampleI18n.t("1. 在 Android Studio 打开 Profiler -> 选择当前 App 进程。\n", "1. Open Profiler and select this app process.\n") +
+                    SampleI18n.t("2. 点击 Memory 区域进入内存分析界面。\n", "2. Open Memory analysis.\n") +
+                    SampleI18n.t("3. 点击「Capture Heap Dump」转储堆内存。\n", "3. Capture a heap dump.\n") +
+                    SampleI18n.t("4. 在类列表搜索「android.graphics.Bitmap」并按 Native Size 或 Alloc Size 排序。\n", "4. Search for android.graphics.Bitmap and sort by native or allocation size.\n") +
+                    SampleI18n.t("5. 您将清晰看到：按 64dp 降采样后的小尺寸 Bitmap 与默认未约束尺寸的全分辨率 Bitmap 之间的内存差距（显式单次降采样可直接在 SVGAParser 上调用 setFrameSize；SvgaLoader / ManagedSvgaImageView 默认共享原图，SMALL / MEDIUM 为可选固定采样档，不应为每个像素尺寸创建独立缓存）。", "5. Compare the sampled and full-resolution bitmap allocations. For explicit sampling, call SVGAParser.setFrameSize. SvgaLoader and ManagedSvgaImageView share original resolution by default; optional SMALL and MEDIUM tiers avoid a cache entry for every view size.")
             textSize = 11f
             setTextColor(DemoUi.secondary)
             setPadding(dp(8), dp(8), dp(8), dp(8))
@@ -145,8 +154,8 @@ class DownsamplePerformanceActivity : Activity() {
     }
 
     private fun loadBoth() {
-        svgaNextInfoText.text = "SVGA-Next · 正在加载…"
-        officialInfoText.text = "官方 · 正在加载…"
+        svgaNextInfoText.text = SampleI18n.t("SVGA-Next · 正在加载…", "SVGA-Next · Loading…")
+        officialInfoText.text = SampleI18n.t("官方 · 正在加载…", "Official · Loading…")
         svgaNextContainer.removeAllViews()
         officialContainer.removeAllViews()
         svgaNextPlayer?.stopAnimation(false); svgaNextPlayer = null
@@ -167,11 +176,11 @@ class DownsamplePerformanceActivity : Activity() {
                     rPlayer.setVideoItem(videoItem)
                     rPlayer.startAnimation()
                     val estKb = videoItem.estimatedMemoryBytes / 1024
-                    svgaNextInfoText.text = "✅ 目标控件: 64×64 dp (${widgetSize}×${widgetSize} px)\n" +
-                            "位图及编码估算: ${estKb} KB (已按控件尺寸减小采样率)"
+                    svgaNextInfoText.text = SampleI18n.t("✅ 目标控件: 64×64 dp (${widgetSize}×${widgetSize} px)\n", "Target view: 64 × 64 dp (${widgetSize}×${widgetSize} px)\n") +
+                            SampleI18n.t("位图及编码估算: ${estKb} KB (已按控件尺寸减小采样率)", "Bitmap and encoded estimate: ${estKb} KB (target-size decode)")
                 }
             }
-            override fun onError() { runOnUiThread { if (svgaNextPlayer === rPlayer && !isDestroyed) svgaNextInfoText.text = "加载失败 · 请重新加载对比" } }
+            override fun onError() { runOnUiThread { if (svgaNextPlayer === rPlayer && !isDestroyed) svgaNextInfoText.text = SampleI18n.t("加载失败 · 请重新加载对比", "Load failed · Retry both assets") } }
         })
 
         // 2. 官方 SVGAPlayer 默认加载（未调用 setFrameSize 时的全分辨率对比）
@@ -186,11 +195,11 @@ class DownsamplePerformanceActivity : Activity() {
                     oPlayer.setVideoItem(videoItem)
                     oPlayer.startAnimation()
                     val estKb = dev.svganext.upstream.UpstreamBenchmarkAccess.estimatedMemoryBytes(videoItem) / 1024
-                    officialInfoText.text = "目标控件: 64×64 dp (${widgetSize}×${widgetSize} px)\n" +
-                            "原始尺寸位图及编码估算: ${estKb} KB (持有完整高分辨率 Bitmap)"
+                    officialInfoText.text = SampleI18n.t("目标控件: 64×64 dp (${widgetSize}×${widgetSize} px)\n", "Target view: 64 × 64 dp (${widgetSize}×${widgetSize} px)\n") +
+                            SampleI18n.t("原始尺寸位图及编码估算: ${estKb} KB (持有完整高分辨率 Bitmap)", "Original bitmap and encoded estimate: ${estKb} KB (full resolution)")
                 }
             }
-            override fun onError() { runOnUiThread { if (officialPlayer === oPlayer && !isDestroyed) officialInfoText.text = "加载失败 · 请重新加载对比" } }
+            override fun onError() { runOnUiThread { if (officialPlayer === oPlayer && !isDestroyed) officialInfoText.text = SampleI18n.t("加载失败 · 请重新加载对比", "Load failed · Retry both assets") } }
         })
     }
 
@@ -200,7 +209,7 @@ class DownsamplePerformanceActivity : Activity() {
                 val rt = Runtime.getRuntime()
                 val heapMiB = (rt.totalMemory() - rt.freeMemory()) / 1048576.0
                 val nativeMiB = Debug.getNativeHeapAllocatedSize() / 1048576.0
-                hudText.text = "📊 [当前全局进程内存] Java堆: ${String.format(java.util.Locale.US, "%.1f", heapMiB)} MB  |  Native显存: ${String.format(java.util.Locale.US, "%.1f", nativeMiB)} MB"
+                hudText.text = SampleI18n.t("📊 [当前全局进程内存] Java堆: ${String.format(java.util.Locale.US, "%.1f", heapMiB)} MB  |  Native显存: ${String.format(java.util.Locale.US, "%.1f", nativeMiB)} MB", "Process memory · Java heap: ${String.format(java.util.Locale.US, "%.1f", heapMiB)} MB  |  Native heap: ${String.format(java.util.Locale.US, "%.1f", nativeMiB)} MB")
                 handler.postDelayed(this, 600)
             }
         }

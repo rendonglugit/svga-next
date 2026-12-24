@@ -1,5 +1,6 @@
 import org.gradle.api.publish.PublishingExtension
 import org.gradle.api.publish.maven.MavenPublication
+import org.gradle.api.tasks.testing.Test
 
 plugins {
     id("com.android.library") version "8.10.1" apply false
@@ -13,6 +14,17 @@ allprojects {
 }
 
 subprojects {
+    // Robolectric fetches its instrumented Android JARs outside Gradle's
+    // normal artifact resolver. Keep the official Central endpoint explicit
+    // after intermittent repo1 download failures; users may supply an approved
+    // mirror via -ProbolectricRepoUrl. Only unit-test JVMs are affected.
+    tasks.withType<Test>().configureEach {
+        if (name.endsWith("UnitTest")) {
+            systemProperty("robolectric.dependency.repo.url",
+                providers.gradleProperty("robolectricRepoUrl")
+                    .orElse("https://repo.maven.apache.org/maven2").get())
+        }
+    }
     plugins.withId("maven-publish") {
         apply(plugin = "signing")
 

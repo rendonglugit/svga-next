@@ -64,7 +64,7 @@ Measured on Pixel 8 (API 37) with identical `0.1.3` debug APK, 1 warmup, 5 load 
 | `sample` | Interactive demos (Dynamic Avatar/Nickname/SVIP, RecyclerView list, Profiler labs, Compat) | `MainActivity`, `DynamicDemoActivity`, `CompatDemoActivity` |
 | `benchmark-upstream` | Pinned upstream source snapshot (`662d0dc`) for side-by-side benchmarking | `SVGAParser` → `SVGADrawable` |
 
-Further reading: [Architecture](docs/ARCHITECTURE.md) · [Migration Guide](docs/MIGRATION.md) · [Upstream Changes](docs/UPSTREAM.md) · [Design Reference](docs/DESIGN-REFERENCE.md) · [Validation](docs/VALIDATION.md)
+Further reading: [English demo guide](docs/DEMO.md) · [Architecture](docs/ARCHITECTURE.md) · [Migration Guide](docs/MIGRATION.md) · [Upstream Changes](docs/UPSTREAM.md) · [Design Reference](docs/DESIGN-REFERENCE.md) · [Validation](docs/VALIDATION.md)
 
 ## Quick Start
 
@@ -193,7 +193,10 @@ Requires JDK 17+ and Android SDK 35:
 ./gradlew :sample:assembleDebug :svga-player:assembleRelease :svga-runtime:assembleRelease :svga-compat:assembleRelease
 ```
 
-The sample APK (`sample/build/outputs/apk/debug/sample-debug.apk`) includes:
+The sample APK (`sample/build/outputs/apk/debug/sample-debug.apk`) uses the local P1/P2 project modules directly. Switch between English and Simplified Chinese on the workbench. See [Demo verification guide](docs/DEMO.md).
+- **Next Runtime Lab**: Inspect real cache/coalescing/prefetch and viewport ownership behavior, ready latency and first CPU draw without presenting synthetic FPS.
+
+Other labs include:
 - **Profiler Labs (main)**: Single-view, fullscreen, 64dp downsample and three-engine 30s local RecyclerView stress; original-resolution decode and identical viewport sizes for the list.
 - **Automated Benchmark Suite**: Next / pinned official `662d0dc` / official + entity cache, with JSON export, P95/P99 CPU observations and a separate API 31+ [Perfetto trace workflow](docs/P1-P2.md).
 - **Dynamic Entity Demo (`DynamicDemoActivity`)**: Dynamic avatar, auto-shrinking nickname + SVIP badge via `setDynamicImage`, layer visibility (`setHidden`), click hit-testing (`setClickArea`), and dual-view isolation.

@@ -123,7 +123,7 @@ class DynamicDemoActivity : Activity() {
     private var currentSvipOption = SvipOption.SVIP_9
 
     // 头像预设
-    private var currentAvatarLabel = "萌妹小红"
+    private var currentAvatarLabel = SampleI18n.t("萌妹小红", "Alice")
     private var currentAvatarBitmap: Bitmap? = null
     private var avatarGirlBitmap: Bitmap? = null
     private var avatarBoyBitmap: Bitmap? = null
@@ -203,9 +203,19 @@ class DynamicDemoActivity : Activity() {
         val tip: String get() = SampleI18n.t(zhTip, enTip)
     }
 
+    private var wasChinese = false
+
+    override fun onResume() {
+        super.onResume()
+        SampleI18n.init(this)
+        if (wasChinese != SampleI18n.isZh) recreate()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         SampleI18n.init(this)
+        wasChinese = SampleI18n.isZh
+        currentAvatarLabel = SampleI18n.t("萌妹小红", "Alice")
         loader = SvgaLoader(this)
 
         initAvatarBitmaps()
@@ -312,7 +322,7 @@ class DynamicDemoActivity : Activity() {
 
         // HUD 信息状态栏
         hudStatus = TextView(this).apply {
-            text = "状态：准备就绪 | 点击动画中头像或昵称可响应交互"
+            text = SampleI18n.t("状态：准备就绪 | 点击动画中头像或昵称可响应交互", "Ready · Tap an avatar or nickname in the animation")
             textSize = 11f
             setTextColor(Color.rgb(65, 80, 105))
             setPadding(dp(8), dp(6), dp(8), dp(2))
@@ -321,7 +331,7 @@ class DynamicDemoActivity : Activity() {
         playerCard.addView(hudStatus)
 
         hudScale = TextView(this).apply {
-            text = "缩放指标：自适应缩放比 1.00x | SVIP 徽章正常"
+            text = SampleI18n.t("缩放指标：自适应缩放比 1.00x | SVIP 徽章正常", "Scale: 1.00× · SVIP badge")
             textSize = 11f
             setTextColor(Color.rgb(180, 50, 80))
             setTypeface(typeface, Typeface.BOLD)
@@ -379,7 +389,7 @@ class DynamicDemoActivity : Activity() {
                 reapplyDynamicState()
                 singleView.invalidate()
                 updateHud()
-                Toast.makeText(this@DynamicDemoActivity, "已切换为：${mode.label}", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this@DynamicDemoActivity, SampleI18n.t("已切换为：${mode.label}", "Mode: ${mode.label}"), Toast.LENGTH_SHORT).show()
             }
         }
         modeRow.addView(makeModeBtn(NicknameMode.IMAGE_AUTO_SHRINK), LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(4) })
@@ -409,7 +419,7 @@ class DynamicDemoActivity : Activity() {
                 currentSvipOption = opt
                 applyTextUpdate()
                 updateHud()
-                Toast.makeText(this@DynamicDemoActivity, "切换徽章：${opt.displayName}", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this@DynamicDemoActivity, SampleI18n.t("切换徽章：${opt.displayName}", "Badge: ${opt.displayName}"), Toast.LENGTH_SHORT).show()
             }
         }
         for (opt in SvipOption.values()) {
@@ -437,10 +447,10 @@ class DynamicDemoActivity : Activity() {
                 editNickname.setText(sampleText)
             }
         }
-        lengthRow.addView(makeChipBtn("🐣 短: 小明", "小明"), LinearLayout.LayoutParams(0, -2, 1f))
-        lengthRow.addView(makeChipBtn("🚀 准: 爱吃汉堡的小明", "爱吃汉堡的小明"), LinearLayout.LayoutParams(0, -2, 1f))
-        lengthRow2.addView(makeChipBtn("👑 尊: 尊贵国王小明 🚀", "👑 尊贵国王小明 🚀"), LinearLayout.LayoutParams(0, -2, 1f))
-        lengthRow2.addView(makeChipBtn("🌟 极: 超级至尊汉堡王 🍔", "全宇宙超级无敌至尊黑金大帝爱吃大汉堡 🍔✨"), LinearLayout.LayoutParams(0, -2, 1.2f))
+        lengthRow.addView(makeChipBtn(SampleI18n.t("🐣 短: 小明", "Short: Alex"), SampleI18n.t("小明", "Alex")), LinearLayout.LayoutParams(0, -2, 1f))
+        lengthRow.addView(makeChipBtn(SampleI18n.t("🚀 准: 爱吃汉堡的小明", "Normal: Burger lover"), SampleI18n.t("爱吃汉堡的小明", "Alex the Burger Lover")), LinearLayout.LayoutParams(0, -2, 1f))
+        lengthRow2.addView(makeChipBtn(SampleI18n.t("👑 尊: 尊贵国王小明 🚀", "Long: King Alex 🚀"), SampleI18n.t("👑 尊贵国王小明 🚀", "👑 King Alex the Great 🚀")), LinearLayout.LayoutParams(0, -2, 1f))
+        lengthRow2.addView(makeChipBtn(SampleI18n.t("🌟 极: 超级至尊汉堡王 🍔", "Very long: Burger king 🍔"), SampleI18n.t("全宇宙超级无敌至尊黑金大帝爱吃大汉堡 🍔✨", "The legendary champion of the universe who loves enormous burgers 🍔✨")), LinearLayout.LayoutParams(0, -2, 1.2f))
         sectionNickname.addView(lengthRow)
         sectionNickname.addView(lengthRow2)
 
@@ -469,13 +479,13 @@ class DynamicDemoActivity : Activity() {
             setOnClickListener {
                 this@DynamicDemoActivity.currentTextColor = color
                 applyTextUpdate()
-                Toast.makeText(this@DynamicDemoActivity, "已应用颜色：$label", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this@DynamicDemoActivity, SampleI18n.t("已应用颜色：$label", "Color: $label"), Toast.LENGTH_SHORT).show()
             }
         }
-        styleRow.addView(makeColorBtn("👑 尊贵黄金", Color.rgb(255, 215, 0)), LinearLayout.LayoutParams(0, -2, 1f))
-        styleRow.addView(makeColorBtn("💎 极光天蓝", Color.rgb(0, 225, 255)), LinearLayout.LayoutParams(0, -2, 1f))
-        styleRow.addView(makeColorBtn("🌸 梦幻樱粉", Color.rgb(255, 110, 180)), LinearLayout.LayoutParams(0, -2, 1f))
-        styleRow.addView(makeColorBtn("⚪ 纯净纯白", Color.WHITE), LinearLayout.LayoutParams(0, -2, 1f))
+        styleRow.addView(makeColorBtn(SampleI18n.t("👑 尊贵黄金", "Gold"), Color.rgb(255, 215, 0)), LinearLayout.LayoutParams(0, -2, 1f))
+        styleRow.addView(makeColorBtn(SampleI18n.t("💎 极光天蓝", "Cyan"), Color.rgb(0, 225, 255)), LinearLayout.LayoutParams(0, -2, 1f))
+        styleRow.addView(makeColorBtn(SampleI18n.t("🌸 梦幻樱粉", "Pink"), Color.rgb(255, 110, 180)), LinearLayout.LayoutParams(0, -2, 1f))
+        styleRow.addView(makeColorBtn(SampleI18n.t("⚪ 纯净纯白", "White"), Color.WHITE), LinearLayout.LayoutParams(0, -2, 1f))
         sectionNickname.addView(styleRow)
         content.addView(sectionNickname)
 
@@ -502,7 +512,7 @@ class DynamicDemoActivity : Activity() {
                 isMessageCentered = center
                 reapplyDynamicState()
                 singleView.invalidate()
-                Toast.makeText(this@DynamicDemoActivity, "副文案已切换：$label", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this@DynamicDemoActivity, SampleI18n.t("副文案已切换：$label", "Subtitle alignment: $label"), Toast.LENGTH_SHORT).show()
             }
         }
         alignRow.addView(makeAlignBtn(SampleI18n.t("🎯 居中对齐 (CENTER)", "🎯 Center (CENTER)"), true), LinearLayout.LayoutParams(0, -2, 1f))
@@ -510,8 +520,8 @@ class DynamicDemoActivity : Activity() {
         sectionMessage.addView(alignRow)
 
         editMessage = EditText(this).apply {
-            hint = "输入第二行自定义礼物消息 (如: 送出 超级跑车 🚀)"
-            setText("送出 超级跑车 🚀")
+            hint = SampleI18n.t("输入第二行自定义礼物消息 (如: 送出 超级跑车 🚀)", "Enter a custom gift message, e.g. Sent a sports car 🚀")
+            setText(SampleI18n.t("送出 超级跑车 🚀", "Sent a sports car 🚀"))
             textSize = 13f
             setPadding(dp(10), dp(10), dp(10), dp(10))
             background = makeInputBackground()
@@ -552,28 +562,28 @@ class DynamicDemoActivity : Activity() {
                 reapplyDynamicState()
                 singleView.invalidate()
                 updateHud()
-                Toast.makeText(this@DynamicDemoActivity, "已切换头像：$name", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this@DynamicDemoActivity, SampleI18n.t("已切换头像：$name", "Avatar: $name"), Toast.LENGTH_SHORT).show()
             }
         }
 
-        avatarRow.addView(makeAvatarBtn("👧 萌妹头像", avatarGirlBitmap, "萌妹小红"))
-        avatarRow.addView(makeAvatarBtn("🧑 极客头像", avatarBoyBitmap, "极客老张"))
-        avatarRow.addView(makeAvatarBtn("🐱 萌宠头像", avatarPetBitmap, "萌宠布丁"))
-        avatarRow.addView(makeAvatarBtn("👑 榜一尊贵", avatarVipBitmap, "榜一大哥"))
-        avatarRow.addView(makeAvatarBtn("🔄 恢复默认", null, "默认素材头像"))
+        avatarRow.addView(makeAvatarBtn(SampleI18n.t("👧 萌妹头像", "Alice avatar"), avatarGirlBitmap, SampleI18n.t("萌妹小红", "Alice")))
+        avatarRow.addView(makeAvatarBtn(SampleI18n.t("🧑 极客头像", "Alex avatar"), avatarBoyBitmap, SampleI18n.t("极客老张", "Alex")))
+        avatarRow.addView(makeAvatarBtn(SampleI18n.t("🐱 萌宠头像", "Pet avatar"), avatarPetBitmap, SampleI18n.t("萌宠布丁", "Pudding")))
+        avatarRow.addView(makeAvatarBtn(SampleI18n.t("👑 榜一尊贵", "VIP avatar"), avatarVipBitmap, SampleI18n.t("榜一大哥", "VIP")))
+        avatarRow.addView(makeAvatarBtn(SampleI18n.t("🔄 恢复默认", "Restore default"), null, SampleI18n.t("默认素材头像", "Original avatar")))
         avatarScroll.addView(avatarRow)
         sectionAvatar.addView(avatarScroll, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(6) })
 
         val netAvatarRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         netAvatarRow.addView(Button(this).apply {
-            text = "🌐 异步加载网络头像 (setDynamicImage via URL)"
+            text = SampleI18n.t("🌐 异步加载网络头像 (setDynamicImage via URL)", "Load network avatar asynchronously (setDynamicImage URL)")
             textSize = 11f
             setOnClickListener {
                 val url = "https://cdn.jsdelivr.net/gh/yyued/SVGA-Samples@master/posche.png"
                 dynamicEntity.setDynamicImage(url, currentSource.avatarKey)
-                currentAvatarLabel = "网络异步图片"
+                currentAvatarLabel = SampleI18n.t("网络异步图片", "Network image")
                 updateHud()
-                Toast.makeText(this@DynamicDemoActivity, "已发起网络头像异步请求", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this@DynamicDemoActivity, SampleI18n.t("已发起网络头像异步请求", "Network avatar request started"), Toast.LENGTH_SHORT).show()
             }
         }, LinearLayout.LayoutParams(-1, -2))
         sectionAvatar.addView(netAvatarRow)
@@ -583,9 +593,9 @@ class DynamicDemoActivity : Activity() {
         sectionHeartbeat = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
         }
-        sectionHeartbeat.addView(makeSectionTitle("🎨 2. 心跳图层自定义替换 (Key: heart)"))
+        sectionHeartbeat.addView(makeSectionTitle(SampleI18n.t("🎨 2. 心跳图层自定义替换 (Key: heart)", "2. Replace heart layer (key: heart)")))
         sectionHeartbeat.addView(TextView(this).apply {
-            text = "点击下方预设图标，将跳动中心图层无闪烁替换为其他业务图标："
+            text = SampleI18n.t("点击下方预设图标，将跳动中心图层无闪烁替换为其他业务图标：", "Choose an icon to replace the beating heart layer:")
             textSize = 11f
             setTextColor(DemoUi.secondary)
             setPadding(0, 0, 0, dp(6))
@@ -602,13 +612,13 @@ class DynamicDemoActivity : Activity() {
                     dynamicEntity.setClickArea("heart")
                 }
                 singleView.invalidate()
-                Toast.makeText(this@DynamicDemoActivity, "已应用心跳图层：$label", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this@DynamicDemoActivity, SampleI18n.t("已应用心跳图层：$label", "Heart layer: $label"), Toast.LENGTH_SHORT).show()
             }
         }
-        heartRow.addView(makeHeartBtn("👍 点赞", heartThumbBitmap), LinearLayout.LayoutParams(0, -2, 1f))
-        heartRow.addView(makeHeartBtn("💰 金币", heartCoinBitmap), LinearLayout.LayoutParams(0, -2, 1f))
-        heartRow.addView(makeHeartBtn("🔥 火焰", heartFireBitmap), LinearLayout.LayoutParams(0, -2, 1f))
-        heartRow.addView(makeHeartBtn("❤️ 默认", null), LinearLayout.LayoutParams(0, -2, 1f))
+        heartRow.addView(makeHeartBtn(SampleI18n.t("👍 点赞", "👍 Like"), heartThumbBitmap), LinearLayout.LayoutParams(0, -2, 1f))
+        heartRow.addView(makeHeartBtn(SampleI18n.t("💰 金币", "💰 Coin"), heartCoinBitmap), LinearLayout.LayoutParams(0, -2, 1f))
+        heartRow.addView(makeHeartBtn(SampleI18n.t("🔥 火焰", "🔥 Fire"), heartFireBitmap), LinearLayout.LayoutParams(0, -2, 1f))
+        heartRow.addView(makeHeartBtn(SampleI18n.t("❤️ 默认", "❤️ Default"), null), LinearLayout.LayoutParams(0, -2, 1f))
         sectionHeartbeat.addView(heartRow)
         content.addView(sectionHeartbeat)
 
@@ -712,10 +722,10 @@ class DynamicDemoActivity : Activity() {
                 sectionLayers.visibility = View.VISIBLE
                 sectionHeartbeat.visibility = View.GONE
 
-                checkLayer1.text = "隐藏王座皇冠 (01/qz)"
-                checkLayer2.text = "隐藏金色王座羽翼 (02/07)"
-                checkLayer3.text = "隐藏闪烁星光 (flash)"
-                checkLayer4.text = "隐藏头像金环 (06)"
+                checkLayer1.text = SampleI18n.t("隐藏王座皇冠 (01/qz)", "Hide crown (01/qz)")
+                checkLayer2.text = SampleI18n.t("隐藏金色王座羽翼 (02/07)", "Hide golden wings (02/07)")
+                checkLayer3.text = SampleI18n.t("隐藏闪烁星光 (flash)", "Hide sparkles (flash)")
+                checkLayer4.text = SampleI18n.t("隐藏头像金环 (06)", "Hide avatar halo (06)")
             }
             SourceItem.GIFT_LOCAL -> {
                 sectionNickname.visibility = View.VISIBLE
@@ -724,10 +734,10 @@ class DynamicDemoActivity : Activity() {
                 sectionLayers.visibility = View.VISIBLE
                 sectionHeartbeat.visibility = View.GONE
 
-                checkLayer1.text = "隐藏礼物角标 (gift_icon)"
-                checkLayer2.text = "隐藏卡片背景 (banner_bg)"
-                checkLayer3.text = "隐藏左侧头像 (avatar)"
-                checkLayer4.text = "隐藏送礼文案 (message)"
+                checkLayer1.text = SampleI18n.t("隐藏礼物角标 (gift_icon)", "Hide gift icon (gift_icon)")
+                checkLayer2.text = SampleI18n.t("隐藏卡片背景 (banner_bg)", "Hide card background (banner_bg)")
+                checkLayer3.text = SampleI18n.t("隐藏左侧头像 (avatar)", "Hide avatar (avatar)")
+                checkLayer4.text = SampleI18n.t("隐藏送礼文案 (message)", "Hide gift message (message)")
             }
             SourceItem.HEARTBEAT -> {
                 sectionNickname.visibility = View.GONE
@@ -807,8 +817,8 @@ class DynamicDemoActivity : Activity() {
             return
         }
 
-        val nickText = editNickname.text.toString().ifEmpty { "默认昵称" }
-        val msgText = editMessage.text.toString().ifEmpty { "送出超级礼物" }
+        val nickText = editNickname.text.toString().ifEmpty { SampleI18n.t("默认昵称", "Default nickname") }
+        val msgText = editMessage.text.toString().ifEmpty { SampleI18n.t("送出超级礼物", "Sent a special gift") }
 
         when (currentNicknameMode) {
             NicknameMode.IMAGE_AUTO_SHRINK -> {
@@ -911,10 +921,10 @@ class DynamicDemoActivity : Activity() {
                 textColor = Color.rgb(255, 220, 240),
                 badge = SVGADynamicNickname.BadgeConfig("SVIP 9", bgGradientStart = Color.rgb(255, 30, 80), bgGradientEnd = Color.rgb(255, 140, 0))
             )
-            val bmp1 = SVGADynamicNickname.createBitmap("仙女小红 🌸", src.slotW, src.slotH, cfg1)
+            val bmp1 = SVGADynamicNickname.createBitmap(SampleI18n.t("仙女小红 🌸", "Alice 🌸"), src.slotW, src.slotH, cfg1)
             setDynamicImage(bmp1, src.nickKey)
             src.msgKey?.let {
-                setDynamicText("送出 浪漫跑车 🏎️", TextPaint().apply {
+                setDynamicText(SampleI18n.t("送出 浪漫跑车 🏎️", "Sent a sports car 🏎️"), TextPaint().apply {
                     color = Color.WHITE
                     textSize = dp(12).toFloat()
                     isAntiAlias = true
@@ -931,10 +941,10 @@ class DynamicDemoActivity : Activity() {
                 textColor = Color.rgb(0, 240, 255),
                 badge = SVGADynamicNickname.BadgeConfig("SVIP 5", bgGradientStart = Color.rgb(0, 140, 255), bgGradientEnd = Color.rgb(140, 40, 255))
             )
-            val bmp2 = SVGADynamicNickname.createBitmap("全网极客老张超级长长长长昵称 🚀", src.slotW, src.slotH, cfg2)
+            val bmp2 = SVGADynamicNickname.createBitmap(SampleI18n.t("全网极客老张超级长长长长昵称 🚀", "Alex the Developer With an Extraordinarily Long Nickname 🚀"), src.slotW, src.slotH, cfg2)
             setDynamicImage(bmp2, src.nickKey)
             src.msgKey?.let {
-                setDynamicText("送出 超级火箭 🚀", TextPaint().apply {
+                setDynamicText(SampleI18n.t("送出 超级火箭 🚀", "Sent a rocket 🚀"), TextPaint().apply {
                     color = Color.WHITE
                     textSize = dp(12).toFloat()
                     isAntiAlias = true
@@ -965,7 +975,7 @@ class DynamicDemoActivity : Activity() {
         dualView2.onLoadError = onError
         dualView1.bind(loader, request, dynamic1)
         dualView2.bind(loader, request, dynamic2)
-        hudStatus.text = "状态：双 View 正在播放 ${src.name}，各自持有独立动态实体"
+        hudStatus.text = SampleI18n.t("状态：双 View 正在播放 ${src.name}，各自持有独立动态实体", "Both views playing ${src.name} with independent dynamic entities")
         hudScale.text = if (src == SourceItem.HEARTBEAT)
             SampleI18n.t("View 1：点赞 · View 2：火焰", "View 1: Like · View 2: Fire")
         else SampleI18n.t("View 1：短昵称 · View 2：超长昵称", "View 1: Short nickname · View 2: Long nickname")
@@ -973,42 +983,42 @@ class DynamicDemoActivity : Activity() {
 
     private fun onKeyClicked(key: String) {
         val msg = when (key) {
-            "avatar", "99" -> "🎯 点击了动态头像！(key: $key)"
-            "nickname", "banner" -> "🎯 点击了动态昵称！(key: $key)"
-            "message" -> "🎯 点击了动态消息！(key: message)"
-            "gift_icon", "qz", "01" -> "🎯 点击了礼物/皇冠！(key: $key)"
-            "flash" -> "🎯 点击了星光闪烁！(key: flash)"
-            "heart" -> "🎯 点击了心跳图层！(key: heart)"
-            else -> "🎯 点击了元素: $key"
+            "avatar", "99" -> SampleI18n.t("🎯 点击了动态头像！(key: $key)", "Avatar tapped (key: $key)")
+            "nickname", "banner" -> SampleI18n.t("🎯 点击了动态昵称！(key: $key)", "Nickname tapped (key: $key)")
+            "message" -> SampleI18n.t("🎯 点击了动态消息！(key: message)", "Gift message tapped (key: message)")
+            "gift_icon", "qz", "01" -> SampleI18n.t("🎯 点击了礼物/皇冠！(key: $key)", "Gift or crown tapped (key: $key)")
+            "flash" -> SampleI18n.t("🎯 点击了星光闪烁！(key: flash)", "Sparkles tapped (key: flash)")
+            "heart" -> SampleI18n.t("🎯 点击了心跳图层！(key: heart)", "Heart tapped (key: heart)")
+            else -> SampleI18n.t("🎯 点击了元素: $key", "Layer tapped: $key")
         }
-        hudStatus.text = "交互响应: $msg"
+        hudStatus.text = SampleI18n.t("交互响应: $msg", "Interaction: $msg")
         Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
     }
 
     private fun updateHud() {
         if (currentSource == SourceItem.HEARTBEAT) {
-            hudStatus.text = "素材: ${currentSource.name} | 模式: 纯图形心跳图层替换"
-            hudScale.text = "点击中心心跳图层或上方按钮可实时替换为 👍 点赞、💰 金币、🔥 火焰"
+            hudStatus.text = SampleI18n.t("素材: ${currentSource.name} | 模式: 纯图形心跳图层替换", "Asset: ${currentSource.name} | Mode: Heart layer replacement")
+            hudScale.text = SampleI18n.t("点击中心心跳图层或上方按钮可实时替换为 👍 点赞、💰 金币、🔥 火焰", "Tap the heart or use the buttons to replace it with a like, coin or flame")
             return
         }
 
         val modeStr = when (currentNicknameMode) {
-            NicknameMode.IMAGE_AUTO_SHRINK -> "图片承载自适应"
-            NicknameMode.TEXT_PLAIN -> "原生单行文本"
-            NicknameMode.TEXT_STATIC_LAYOUT -> "原生 StaticLayout"
+            NicknameMode.IMAGE_AUTO_SHRINK -> SampleI18n.t("图片承载自适应", "Auto-scaling image")
+            NicknameMode.TEXT_PLAIN -> SampleI18n.t("原生单行文本", "Native single-line text")
+            NicknameMode.TEXT_STATIC_LAYOUT -> SampleI18n.t("原生 StaticLayout", "Native StaticLayout")
         }
-        hudStatus.text = "素材: ${currentSource.name} | 模式: $modeStr | 头像: $currentAvatarLabel"
+        hudStatus.text = SampleI18n.t("素材: ${currentSource.name} | 模式: $modeStr | 头像: $currentAvatarLabel", "Asset: ${currentSource.name} | Mode: $modeStr | Avatar: $currentAvatarLabel")
 
         val scalePct = (currentScaleRatio * 100).toInt()
-        val scaleDesc = if (currentScaleRatio < 0.98f) "自适应缩小中 ($scalePct%) 🚀" else "正常比例 ($scalePct%) ✨"
-        val alignStr = if (currentSource.msgKey != null) (if (isMessageCentered) " | 副文案: 居中" else " | 副文案: 靠左") else ""
-        hudScale.text = "缩放指标：$scaleDesc | 徽章: ${currentSvipOption.displayName}$alignStr"
+        val scaleDesc = if (currentScaleRatio < 0.98f) SampleI18n.t("自适应缩小中 ($scalePct%) 🚀", "Auto-scaled ($scalePct%)") else SampleI18n.t("正常比例 ($scalePct%) ✨", "Normal scale ($scalePct%)")
+        val alignStr = if (currentSource.msgKey != null) (if (isMessageCentered) SampleI18n.t(" | 副文案: 居中", " | Subtitle: Center") else SampleI18n.t(" | 副文案: 靠左", " | Subtitle: Left")) else ""
+        hudScale.text = SampleI18n.t("缩放指标：$scaleDesc | 徽章: ${currentSvipOption.displayName}$alignStr", "Scale: $scaleDesc | Badge: ${currentSvipOption.displayName}$alignStr")
     }
 
     private fun initAvatarBitmaps() {
         val size = dp(110)
-        avatarGirlBitmap = createCircularAvatar("红", Color.rgb(255, 105, 180), Color.rgb(255, 220, 235), size)
-        avatarBoyBitmap = createCircularAvatar("张", Color.rgb(30, 144, 255), Color.rgb(220, 240, 255), size)
+        avatarGirlBitmap = createCircularAvatar(SampleI18n.t("红", "A"), Color.rgb(255, 105, 180), Color.rgb(255, 220, 235), size)
+        avatarBoyBitmap = createCircularAvatar(SampleI18n.t("张", "B"), Color.rgb(30, 144, 255), Color.rgb(220, 240, 255), size)
         avatarPetBitmap = createCircularAvatar("🐾", Color.rgb(255, 165, 0), Color.rgb(255, 245, 220), size)
         avatarVipBitmap = createCircularAvatar("👑", Color.rgb(138, 43, 226), Color.rgb(255, 215, 0), size)
         currentAvatarBitmap = avatarGirlBitmap

@@ -16,9 +16,18 @@ import android.widget.TextView
 /** Demo 首页与 Profiler 测试工作台入口 */
 class MainActivity : Activity() {
 
+    private var wasChinese = false
+
+    override fun onResume() {
+        super.onResume()
+        SampleI18n.init(this)
+        if (wasChinese != SampleI18n.isZh) recreate()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         SampleI18n.init(this)
+        wasChinese = SampleI18n.isZh
         val body = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), dp(16), dp(16), dp(20))
@@ -53,6 +62,12 @@ class MainActivity : Activity() {
             }
         })
         body.addView(headerRow)
+        body.addView(TextView(this).apply {
+            text = SampleI18n.t("本地源码构建 · ", "Local project build · ") + BuildConfig.VERSION_NAME
+            textSize = 13f
+            setTextColor(DemoUi.accent)
+            setPadding(0, 0, 0, dp(12))
+        })
 
         // ================= Section 1: Profiler 专项实验室 =================
         val sectionProfiler = makeSection(SampleI18n.str(this, R.string.section_profiler))
@@ -142,6 +157,12 @@ class MainActivity : Activity() {
 
         // ================= Section 3: 核心特性与功能演示 =================
         val sectionCompat = makeSection(SampleI18n.str(this, R.string.section_features))
+        addNavBtn(
+            sectionCompat,
+            SampleI18n.t("Next 运行时实验室", "Next Runtime Lab"),
+            SampleI18n.t("真实缓存、请求合并、预取、可见性与首个 CPU 绘制", "Observed cache, coalescing, prefetch, viewport ownership and first CPU draw"),
+            RuntimeLabActivity::class.java
+        )
         addNavBtn(
             sectionCompat,
             SampleI18n.str(this, R.string.nav_dynamic_title),

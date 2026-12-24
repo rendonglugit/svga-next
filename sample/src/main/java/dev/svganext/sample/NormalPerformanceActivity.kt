@@ -43,16 +43,25 @@ class NormalPerformanceActivity : Activity() {
     private var currentFps = 0.0
     private var currentSourceFps = 0
 
-    private val sources = listOf(
-        BenchmarkSource.Network("https://cdn.jsdelivr.net/gh/yyued/SVGA-Samples@master/posche.svga", "官方网络 · 保时捷 (posche.svga)"),
-        BenchmarkSource.Network("https://cdn.jsdelivr.net/gh/yyued/SVGA-Samples@master/kingset.svga", "官方网络 · 国王 (kingset.svga)"),
-        BenchmarkSource.Asset("heartbeat.svga", "本地 Asset · 心跳 (heartbeat)"),
-        BenchmarkSource.Asset("Castle.svga", "本地 Asset · 城堡 (Castle)")
-    )
+    private val sources get() = listOf(
+        BenchmarkSource.Network("https://cdn.jsdelivr.net/gh/yyued/SVGA-Samples@master/posche.svga", SampleI18n.t("官方网络 · 保时捷 (posche.svga)", "Upstream network · Porsche (posche.svga)")),
+        BenchmarkSource.Network("https://cdn.jsdelivr.net/gh/yyued/SVGA-Samples@master/kingset.svga", SampleI18n.t("官方网络 · 国王 (kingset.svga)", "Upstream network · Kingset (kingset.svga)")),
+        BenchmarkSource.Asset("heartbeat.svga", SampleI18n.t("本地 Asset · 心跳 (heartbeat)", "Local asset · Heartbeat (heartbeat)")),
+        BenchmarkSource.Asset("Castle.svga", SampleI18n.t("本地 Asset · 城堡 (Castle)", "Local asset · Castle"))
+    ).sortedBy { it !is BenchmarkSource.Asset }
+
+    private var wasChinese = false
+
+    override fun onResume() {
+        super.onResume()
+        SampleI18n.init(this)
+        if (wasChinese != SampleI18n.isZh) recreate()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         SampleI18n.init(this)
+        wasChinese = SampleI18n.isZh
         val body = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), dp(16), dp(16), dp(16))
@@ -60,9 +69,9 @@ class NormalPerformanceActivity : Activity() {
         }
         val scroll = ScrollView(this).apply { isFillViewport = true; fitsSystemWindows = true; addView(body) }
 
-        body.addView(DemoUi.back(this), LinearLayout.LayoutParams(-2, -2))
-        body.addView(TextView(this).apply { text = "普通页面 · Profiler 专区"; textSize = 22f; setTextColor(Color.rgb(24, 34, 52)) })
-        body.addView(TextView(this).apply { text = "单 View 纯净隔离，支持 Profiler 抓取 CPU Trace 与 Dump Heap"; textSize = 12f; setTextColor(DemoUi.secondary) })
+        body.addView(DemoUi.navigation(this), LinearLayout.LayoutParams(-1, -2))
+        body.addView(TextView(this).apply { text = SampleI18n.t("普通页面 · Profiler 专区", "Single-view profiling"); textSize = 22f; setTextColor(Color.rgb(24, 34, 52)) })
+        body.addView(TextView(this).apply { text = SampleI18n.t("单 View 纯净隔离，支持 Profiler 抓取 CPU Trace 与 Dump Heap", "Isolated single view for CPU traces and heap dumps"); textSize = 12f; setTextColor(DemoUi.secondary) })
 
         // 引擎单选卡片
         val engineCard = LinearLayout(this).apply {
@@ -70,11 +79,11 @@ class NormalPerformanceActivity : Activity() {
             setPadding(0, dp(10), 0, dp(10))
         }
         btnSvgaNext = Button(this).apply {
-            text = "SVGA-Next (当前)"
+            text = SampleI18n.t("SVGA-Next (当前)", "SVGA-Next (selected)")
             setOnClickListener { selectEngine(true) }
         }
         btnOfficial = Button(this).apply {
-            text = "官方 SVGAPlayer"
+            text = SampleI18n.t("官方 SVGAPlayer", "Official SVGAPlayer")
             setOnClickListener { selectEngine(false) }
         }
         engineCard.addView(btnSvgaNext, LinearLayout.LayoutParams(0, dp(48), 1f))
@@ -91,7 +100,7 @@ class NormalPerformanceActivity : Activity() {
                 override fun onNothingSelected(parent: AdapterView<*>?) {}
             }
         }
-        body.addView(DemoUi.heading(this, "播放素材与操作"))
+        body.addView(DemoUi.heading(this, SampleI18n.t("播放素材与操作", "Asset and playback controls")))
         body.addView(sourceSpinner, LinearLayout.LayoutParams(-1, dp(44)))
 
         // 操作控制流按钮
@@ -101,15 +110,15 @@ class NormalPerformanceActivity : Activity() {
             textSize = 11f
             setOnClickListener { action() }
         }
-        ctrlRow.addView(makeBtn("重新加载") { reloadAnimation() }, LinearLayout.LayoutParams(0, -2, 1f))
-        ctrlRow.addView(makeBtn("暂停 / 播放") { togglePlay() }, LinearLayout.LayoutParams(0, -2, 1f))
+        ctrlRow.addView(makeBtn(SampleI18n.t("重新加载", "Reload")) { reloadAnimation() }, LinearLayout.LayoutParams(0, -2, 1f))
+        ctrlRow.addView(makeBtn(SampleI18n.t("暂停 / 播放", "Pause / Play")) { togglePlay() }, LinearLayout.LayoutParams(0, -2, 1f))
         body.addView(ctrlRow)
         val debugRow = LinearLayout(this)
-        debugRow.addView(makeBtn("强制 GC") { triggerGc() }, LinearLayout.LayoutParams(0, -2, 1f))
-        debugRow.addView(makeBtn("释放资源") { releaseView() }, LinearLayout.LayoutParams(0, -2, 1f))
+        debugRow.addView(makeBtn(SampleI18n.t("强制 GC", "Force GC")) { triggerGc() }, LinearLayout.LayoutParams(0, -2, 1f))
+        debugRow.addView(makeBtn(SampleI18n.t("释放资源", "Release")) { releaseView() }, LinearLayout.LayoutParams(0, -2, 1f))
         body.addView(debugRow)
 
-        statusText = TextView(this).apply { text = "状态：准备就绪"; textSize = 12f; setTextColor(DemoUi.accent); setPadding(0, dp(6), 0, dp(4)) }
+        statusText = TextView(this).apply { text = SampleI18n.t("状态：准备就绪", "Status: Ready"); textSize = 12f; setTextColor(DemoUi.accent); setPadding(0, dp(6), 0, dp(4)) }
         DemoUi.status(statusText)
         body.addView(statusText)
 
@@ -147,7 +156,7 @@ class NormalPerformanceActivity : Activity() {
         if (isSvgaNext == svgaNext) return
         isSvgaNext = svgaNext
         Log.i(LOG_TAG, ">>> SWITCH_ENGINE: ${if (isSvgaNext) "SVGA-Next" else "Official SVGAPlayer"} <<<")
-        Toast.makeText(this, "已切换为: ${if (isSvgaNext) "SVGA-Next" else "官方 SVGAPlayer"}", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, SampleI18n.t("已切换为: ", "Engine: ") + if (isSvgaNext) "SVGA-Next" else SampleI18n.t("官方 SVGAPlayer", "Official SVGAPlayer"), Toast.LENGTH_SHORT).show()
         updateEngineButtons()
         releaseView()
         reloadAnimation()
@@ -157,21 +166,21 @@ class NormalPerformanceActivity : Activity() {
         if (isSvgaNext) {
             btnSvgaNext.text = "🟢 SVGA-Next"
             DemoUi.styleButton(btnSvgaNext, true)
-            btnOfficial.text = "⚪ 官方 SVGAPlayer"
+            btnOfficial.text = SampleI18n.t("⚪ 官方 SVGAPlayer", "Official SVGAPlayer")
             DemoUi.styleButton(btnOfficial)
         } else {
             btnSvgaNext.text = "⚪ SVGA-Next"
             DemoUi.styleButton(btnSvgaNext)
-            btnOfficial.text = "🔵 官方 SVGAPlayer"
+            btnOfficial.text = SampleI18n.t("🔵 官方 SVGAPlayer", "Official SVGAPlayer ✓")
             DemoUi.styleButton(btnOfficial, true, DemoUi.officialSelected)
         }
     }
 
     private fun triggerGc(onComplete: (() -> Unit)? = null) {
         Log.i(LOG_TAG, ">>> TRIGGER FORCED GC <<<")
-        statusText.text = "状态：正在执行深度 GC 归一化…"
+        statusText.text = SampleI18n.t("状态：正在执行深度 GC 归一化…", "Normalizing memory with GC…")
         BenchmarkGcHelper.forceGcAndStabilize {
-            statusText.text = "状态：GC 归一化完成，当前堆：${it.javaHeapBytes / 1048576} MiB"
+            statusText.text = SampleI18n.t("状态：GC 归一化完成，当前堆：${it.javaHeapBytes / 1048576} MiB", "GC complete · Java heap: ${it.javaHeapBytes / 1048576} MiB")
             onComplete?.invoke()
         }
     }
@@ -180,7 +189,7 @@ class NormalPerformanceActivity : Activity() {
         releaseView()
         val source = sources[sourceSpinner.selectedItemPosition]
         val (w, h) = Pair(dp(260), dp(180))
-        statusText.text = "状态：正在加载 [${source.displayName}]…"
+        statusText.text = SampleI18n.t("状态：正在加载 [${source.displayName}]…", "Loading [${source.displayName}]…")
         Log.i(LOG_TAG, ">>> LOAD_START: ${source.displayName} with ${if (isSvgaNext) "SVGA-Next" else "Official"} <<<")
 
         if (isSvgaNext) {
@@ -208,12 +217,12 @@ class NormalPerformanceActivity : Activity() {
                             player.setVideoItem(videoItem)
                             player.startAnimation()
                             isPlaying = true
-                            statusText.text = "状态：SVGA-Next 播放中 · ${videoItem.videoSize.width.toInt()}×${videoItem.videoSize.height.toInt()} · FPS: ${videoItem.FPS}"
+                            statusText.text = SampleI18n.t("状态：SVGA-Next 播放中 · ${videoItem.videoSize.width.toInt()}×${videoItem.videoSize.height.toInt()} · FPS: ${videoItem.FPS}", "SVGA-Next playing · ${videoItem.videoSize.width.toInt()}×${videoItem.videoSize.height.toInt()} · FPS: ${videoItem.FPS}")
                             Log.i(LOG_TAG, ">>> SVGA_NEXT_PLAY_START <<<")
                         } else videoItem.clear()
                     }
                 }
-                override fun onError() { runOnUiThread { if (svgaNextPlayer === player) statusText.text = "SVGA-Next 加载失败 · 请检查网络或重新选择素材" } }
+                override fun onError() { runOnUiThread { if (svgaNextPlayer === player) statusText.text = SampleI18n.t("SVGA-Next 加载失败 · 请检查网络或重新选择素材", "SVGA-Next failed to load · Check the connection or select another asset") } }
             }
             when (source) {
                 is BenchmarkSource.Asset -> parser.decodeFromAssets(source.path, cb)
@@ -244,12 +253,12 @@ class NormalPerformanceActivity : Activity() {
                             player.setVideoItem(videoItem)
                             player.startAnimation()
                             isPlaying = true
-                            statusText.text = "状态：官方 播放中 · ${videoItem.videoSize.width.toInt()}×${videoItem.videoSize.height.toInt()} · FPS: ${videoItem.FPS}"
+                            statusText.text = SampleI18n.t("状态：官方 播放中 · ${videoItem.videoSize.width.toInt()}×${videoItem.videoSize.height.toInt()} · FPS: ${videoItem.FPS}", "Official player playing · ${videoItem.videoSize.width.toInt()}×${videoItem.videoSize.height.toInt()} · FPS: ${videoItem.FPS}")
                             Log.i(LOG_TAG, ">>> OFFICIAL_PLAY_START <<<")
                         } else videoItem.clear()
                     }
                 }
-                override fun onError() { runOnUiThread { if (officialPlayer === player) statusText.text = "官方加载失败 · 请检查网络或重新选择素材" } }
+                override fun onError() { runOnUiThread { if (officialPlayer === player) statusText.text = SampleI18n.t("官方加载失败 · 请检查网络或重新选择素材", "Official player failed to load · Check the connection or select another asset") } }
             }
             when (source) {
                 is BenchmarkSource.Asset -> parser.decodeFromAssets(source.path, cb)
@@ -261,13 +270,13 @@ class NormalPerformanceActivity : Activity() {
     private fun togglePlay() {
         if (isSvgaNext) {
             svgaNextPlayer?.let {
-                if (isPlaying) { it.pauseAnimation(); isPlaying = false; statusText.text = "状态：SVGA-Next 已暂停" }
-                else { it.startAnimation(); isPlaying = true; statusText.text = "状态：SVGA-Next 播放中" }
+                if (isPlaying) { it.pauseAnimation(); isPlaying = false; statusText.text = SampleI18n.t("状态：SVGA-Next 已暂停", "SVGA-Next paused") }
+                else { it.startAnimation(); isPlaying = true; statusText.text = SampleI18n.t("状态：SVGA-Next 播放中", "SVGA-Next playing") }
             }
         } else {
             officialPlayer?.let {
-                if (isPlaying) { it.pauseAnimation(); isPlaying = false; statusText.text = "状态：官方 已暂停" }
-                else { it.startAnimation(); isPlaying = true; statusText.text = "状态：官方 播放中" }
+                if (isPlaying) { it.pauseAnimation(); isPlaying = false; statusText.text = SampleI18n.t("状态：官方 已暂停", "Official player paused") }
+                else { it.startAnimation(); isPlaying = true; statusText.text = SampleI18n.t("状态：官方 播放中", "Official player playing") }
             }
         }
     }
@@ -286,7 +295,7 @@ class NormalPerformanceActivity : Activity() {
         currentFps = 0.0
         currentSourceFps = 0
         isPlaying = false
-        statusText.text = "状态：动画已完全销毁释放"
+        statusText.text = SampleI18n.t("状态：动画已完全销毁释放", "Animation released")
     }
 
     private fun startHudLoop() {
@@ -303,15 +312,15 @@ class NormalPerformanceActivity : Activity() {
                 val rt = Runtime.getRuntime()
                 val heapMiB = (rt.totalMemory() - rt.freeMemory()) / 1048576.0
                 val nativeMiB = Debug.getNativeHeapAllocatedSize() / 1048576.0
-                val engineName = if (isSvgaNext) "SVGA-Next" else "官方 SVGAPlayer"
+                val engineName = if (isSvgaNext) "SVGA-Next" else SampleI18n.t("官方 SVGAPlayer", "Official SVGAPlayer")
                 val fpsText = if (currentSourceFps > 0) {
                     "${String.format(java.util.Locale.US, "%.1f", currentFps)} / $currentSourceFps FPS"
                 } else {
                     "${String.format(java.util.Locale.US, "%.1f", currentFps)} FPS"
                 }
-                hudText.text = "📊 [HUD 监测] 当前引擎: $engineName\n" +
-                        "⚡ 实际绘制: $fpsText\n" +
-                        "💾 Java 堆: ${String.format(java.util.Locale.US, "%.2f", heapMiB)} MiB  |  Native 显存: ${String.format(java.util.Locale.US, "%.2f", nativeMiB)} MiB"
+                hudText.text = SampleI18n.t("📊 [HUD 监测] 当前引擎: $engineName\n", "Current engine: $engineName\n") +
+                        SampleI18n.t("⚡ 实际绘制: $fpsText\n", "Actual draws: $fpsText\n") +
+                        SampleI18n.t("💾 Java 堆: ${String.format(java.util.Locale.US, "%.2f", heapMiB)} MiB  |  Native 显存: ${String.format(java.util.Locale.US, "%.2f", nativeMiB)} MiB", "Java heap: ${String.format(java.util.Locale.US, "%.2f", heapMiB)} MiB  |  Native heap: ${String.format(java.util.Locale.US, "%.2f", nativeMiB)} MiB")
                 handler.postDelayed(this, 500)
             }
         }

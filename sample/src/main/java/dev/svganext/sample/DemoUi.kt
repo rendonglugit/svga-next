@@ -93,6 +93,21 @@ internal object DemoUi {
         if (root is ViewGroup) for (index in 0 until root.childCount) polish(root.getChildAt(index), dark)
     }
 
+    fun language(activity: Activity) = Button(activity).apply {
+        text = SampleI18n.t("EN", "中文")
+        contentDescription = SampleI18n.t("切换到英语", "Switch to Chinese")
+        setOnClickListener {
+            SampleI18n.toggle(activity)
+            activity.recreate()
+        }
+    }
+
+    fun navigation(activity: Activity) = LinearLayout(activity).apply {
+        gravity = android.view.Gravity.CENTER_VERTICAL
+        addView(back(activity), LinearLayout.LayoutParams(0, -2, 1f))
+        addView(language(activity), LinearLayout.LayoutParams(-2, -2))
+    }
+
     fun back(activity: Activity) = Button(activity).apply {
         text = SampleI18n.t("‹ 工作台", "‹ Workbench")
         contentDescription = SampleI18n.t("返回工作台", "Back to workbench")

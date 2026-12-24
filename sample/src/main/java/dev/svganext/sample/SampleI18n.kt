@@ -55,4 +55,10 @@ object SampleI18n {
         localizedContext(context).getString(resId)
 
     fun t(zh: String, en: String): String = if (isZh) zh else en
+
+    /** Stored/raw exception details may have been generated in another locale.
+     * Preserve the original in benchmark JSON and give the English UI an explicit fallback. */
+    fun details(message: String): String = if (!isZh && message.any { it in '\u3400'..'\u9fff' })
+        "See the original error in the exported report"
+    else message.ifBlank { t("未知错误", "Unknown error") }
 }

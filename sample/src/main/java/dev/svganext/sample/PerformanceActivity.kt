@@ -20,6 +20,7 @@ import dev.svganext.sample.performance.BenchmarkConfig
 import dev.svganext.sample.performance.BenchmarkGcHelper
 import dev.svganext.sample.performance.BenchmarkRunner
 import dev.svganext.sample.performance.BenchmarkScenario
+import dev.svganext.sample.performance.localizedEngineLabel
 import dev.svganext.sample.performance.BenchmarkSource
 import org.json.JSONObject
 import java.io.File
@@ -51,21 +52,30 @@ class PerformanceActivity : Activity() {
     private var currentPreviewEngine = "svga-next"
     private var running = false
     private val folder get() = File(filesDir, "benchmarks").apply { mkdirs() }
-    private val sampleOptions = listOf(3, 5, 10)
-    private val sources = BenchmarkSource.DEFAULT_SOURCES
+    private val sampleOptions = listOf(3, 5, 10, 20)
+    private val sources get() = BenchmarkSource.DEFAULT_SOURCES.sortedBy { it !is BenchmarkSource.Asset }
     private val scenarios = BenchmarkScenario.values().toList()
+
+    private var wasChinese = false
+
+    override fun onResume() {
+        super.onResume()
+        SampleI18n.init(this)
+        if (wasChinese != SampleI18n.isZh) recreate()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         SampleI18n.init(this)
+        wasChinese = SampleI18n.isZh
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(12), dp(16), dp(16)) }
         val scroll = ScrollView(this).apply { isFillViewport = true; fitsSystemWindows = true; setBackgroundColor(DemoUi.surface); addView(body) }
 
-        body.addView(DemoUi.back(this), LinearLayout.LayoutParams(-2, -2))
-        body.addView(text("性能对比与基准", 25f, Color.rgb(24, 34, 52)))
-        body.addView(text("SVGA-Next  ·  官方 SVGAPlayer", 15f))
-        body.addView(text("相同素材、相同场景，分开比较解析、缓存与播放成本。", 12f))
+        body.addView(DemoUi.navigation(this), LinearLayout.LayoutParams(-1, -2))
+        body.addView(text(SampleI18n.t("性能对比与基准", "Performance benchmarks"), 25f, Color.rgb(24, 34, 52)))
+        body.addView(text(SampleI18n.t("SVGA-Next  ·  官方 SVGAPlayer", "SVGA-Next · Official SVGAPlayer"), 15f))
+        body.addView(text(SampleI18n.t("相同素材、相同场景，分开比较解析、缓存与播放成本。", "Same assets and scenarios; separate decode, cache and playback costs."), 12f))
 
         // 导航提示 Banner
         val tipBanner = LinearLayout(this).apply {
@@ -79,14 +89,14 @@ class PerformanceActivity : Activity() {
             background = bg
         }
         tipBanner.addView(TextView(this).apply {
-            text = "💡 提示：本页用于自动化多轮采样对比。若要在 Android Studio 中录制 CPU Trace 或 Dump 堆内存，请使用首页「Profiler 专项监测实验室」对应专区页面。"
+            text = SampleI18n.t("💡 提示：本页用于自动化多轮采样对比。若要在 Android Studio 中录制 CPU Trace 或 Dump 堆内存，请使用首页「Profiler 专项监测实验室」对应专区页面。", "Use this page for repeated automated measurements. For CPU traces and heap dumps, use the dedicated Profiler labs.")
             textSize = 11f
             setTextColor(Color.rgb(20, 80, 160))
         })
         body.addView(tipBanner, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6); bottomMargin = dp(6) })
 
         // 场景选择
-        body.addView(text("测试场景维度：", 12f, Color.rgb(80, 90, 105)))
+        body.addView(text(SampleI18n.t("测试场景维度：", "Benchmark scenario"), 12f, Color.rgb(80, 90, 105)))
         scenarioSpinner = Spinner(this).apply {
             adapter = ArrayAdapter(this@PerformanceActivity, android.R.layout.simple_spinner_dropdown_item,
                 scenarios.map { "${it.label} — ${it.description}" })
@@ -103,14 +113,14 @@ class PerformanceActivity : Activity() {
         body.addView(scenarioSpinner, LinearLayout.LayoutParams(-1, dp(44)))
 
         // 资源选择与轮数
-        body.addView(text("资源来源与采样轮数：", 12f, Color.rgb(80, 90, 105)))
+        body.addView(text(SampleI18n.t("资源来源与采样轮数：", "Asset and sample count"), 12f, Color.rgb(80, 90, 105)))
         sourceSpinner = Spinner(this).apply {
             adapter = ArrayAdapter(this@PerformanceActivity, android.R.layout.simple_spinner_dropdown_item,
-                sources.map { it.displayName } + listOf("自定义网络 URL…"))
+                sources.map { it.displayName } + listOf(SampleI18n.t("自定义网络 URL…", "Custom network URL…")))
         }
         roundsSpinner = Spinner(this).apply {
             adapter = ArrayAdapter(this@PerformanceActivity, android.R.layout.simple_spinner_dropdown_item,
-                sampleOptions.map { "$it 轮采样" }); setSelection(1)
+                sampleOptions.map { SampleI18n.t("$it 轮采样", "$it samples") }); setSelection(1)
         }
         val selectors = LinearLayout(this)
         selectors.addView(sourceSpinner, LinearLayout.LayoutParams(0, dp(44), 2.2f))
@@ -118,13 +128,13 @@ class PerformanceActivity : Activity() {
         body.addView(selectors)
 
         customUrlEdit = EditText(this).apply {
-            hint = "输入公开 SVGA 网络地址 (http:// 或 https://)"
+            hint = SampleI18n.t("输入公开 SVGA 网络地址 (http:// 或 https://)", "Enter a public SVGA URL (http:// or https://)")
             visibility = View.GONE
             textSize = 12f
         }
         body.addView(customUrlEdit, LinearLayout.LayoutParams(-1, -2))
         refreshPreviewButton = Button(this).apply {
-            text = "预览网络素材"
+            text = SampleI18n.t("预览网络素材", "Preview network asset")
             visibility = View.GONE
             setOnClickListener { showLivePreview(currentPreviewEngine) }
         }
@@ -143,21 +153,21 @@ class PerformanceActivity : Activity() {
 
         // 操作按钮行
         val buttons = LinearLayout(this)
-        gcButton = Button(this).apply { text = "手动 GC"; setOnClickListener { runManualGc() } }
-        start = Button(this).apply { text = "开始对比"; setOnClickListener { begin() } }
-        stop = Button(this).apply { text = "停止"; isEnabled = false; setOnClickListener { cancel() } }
-        export = Button(this).apply { text = "导出 JSON"; isEnabled = false; setOnClickListener { export() } }
+        gcButton = Button(this).apply { text = SampleI18n.t("手动 GC", "Force GC"); setOnClickListener { runManualGc() } }
+        start = Button(this).apply { text = SampleI18n.t("开始对比", "Start benchmark"); setOnClickListener { begin() } }
+        stop = Button(this).apply { text = SampleI18n.t("停止", "Stop"); isEnabled = false; setOnClickListener { cancel() } }
+        export = Button(this).apply { text = SampleI18n.t("导出 JSON", "Export JSON"); isEnabled = false; setOnClickListener { export() } }
         listOf(start, stop).forEach { buttons.addView(it, LinearLayout.LayoutParams(0, -2, 1f)) }
         body.addView(buttons)
         val reportActions = LinearLayout(this)
         listOf(gcButton, export).forEach { reportActions.addView(it, LinearLayout.LayoutParams(0, -2, 1f)) }
         body.addView(reportActions)
 
-        status = text("初始化中：正在执行页面进入 GC 归一化…", 13f, DemoUi.accent)
+        status = text(SampleI18n.t("初始化中：正在执行页面进入 GC 归一化…", "Initializing · Normalizing heap with GC…"), 13f, DemoUi.accent)
         DemoUi.status(status)
         body.addView(status)
 
-        conditions = text("480 × 270 px · 预热 1 轮 · 每库播放 3 秒 · 官方基线 662d0dc", 11f)
+        conditions = text(SampleI18n.t("480 × 270 px · 预热 1 轮 · 每库播放 3 秒 · 官方基线 662d0dc", "480 × 270 px · 1 warm-up · 3s per engine · upstream baseline 662d0dc"), 11f)
         body.addView(conditions)
 
         // 动画常驻展示视窗 Card
@@ -174,7 +184,7 @@ class PerformanceActivity : Activity() {
         body.addView(previewCard, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8); bottomMargin = dp(8) })
 
         val previewHeaderBar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        previewHeaderBar.addView(text("动画展示视窗", 14f, Color.rgb(24, 34, 52)), LinearLayout.LayoutParams(0, -2, 1f))
+        previewHeaderBar.addView(text(SampleI18n.t("动画展示视窗", "Animation preview"), 14f, Color.rgb(24, 34, 52)), LinearLayout.LayoutParams(0, -2, 1f))
 
         previewSvgaNextBtn = Button(this).apply {
             text = "🟢 SVGA-Next"
@@ -186,7 +196,7 @@ class PerformanceActivity : Activity() {
             }
         }
         previewOfficialBtn = Button(this).apply {
-            text = "⚪ 官方"
+            text = SampleI18n.t("⚪ 官方", "Official")
             textSize = 10f
             setOnClickListener {
                 currentPreviewEngine = "official"
@@ -198,7 +208,7 @@ class PerformanceActivity : Activity() {
         previewHeaderBar.addView(previewOfficialBtn)
         previewCard.addView(previewHeaderBar)
 
-        previewStatus = text("正在加载初始动画预览…", 11f, DemoUi.secondary)
+        previewStatus = text(SampleI18n.t("正在加载初始动画预览…", "Loading animation preview…"), 11f, DemoUi.secondary)
         previewCard.addView(previewStatus)
 
         preview = FrameLayout(this).apply {
@@ -212,28 +222,28 @@ class PerformanceActivity : Activity() {
         previewCard.addView(preview, LinearLayout.LayoutParams(-1, dp(200)).apply { topMargin = dp(6) })
 
         // 指标表格
-        body.addView(DemoUi.heading(this, "基准实测结果"))
-        body.addView(text("— 表示未测量，不代表 0。缓存、CPU 记录耗时与进程内存快照不可等同 GPU 或实际峰值。", 13f, DemoUi.secondary))
+        body.addView(DemoUi.heading(this, SampleI18n.t("基准实测结果", "Benchmark results")))
+        body.addView(text(SampleI18n.t("— 表示未测量，不代表 0。缓存、CPU 记录耗时与进程内存快照不可等同 GPU 或实际峰值。", "— means not measured, not zero. Cache, CPU recording time and process snapshots are not GPU timings or peak memory."), 13f, DemoUi.secondary))
         val table = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(8), 0, 0) }
         // Keep all 3 engines readable on a narrow phone and with larger font sizes.
         val resultScroll = android.widget.HorizontalScrollView(this).apply { isFillViewport = true }
         table.minimumWidth = dp(560)
         resultScroll.addView(table, android.widget.FrameLayout.LayoutParams(-2, -2))
         body.addView(resultScroll)
-        table.addView(metricRow("指标", "SVGA-Next", "官方", "官方+缓存", header = true))
+        table.addView(metricRow(SampleI18n.t("指标", "Metric"), "SVGA-Next", SampleI18n.t("官方", "Official"), SampleI18n.t("官方+缓存", "Official + cache"), header = true))
         listOf(
-            "parse" to "内核/网络解析中位 / P95 ms", "repeat" to "重复加载中位 / P95 ms",
-            "fps" to "实际绘制 / 素材 FPS", "draw" to "onDraw P95 ms", "interval" to "主线程帧间隔 P95 ms",
-            "resource" to "位图+编码估算 MiB", "cache" to "重复加载缓存权重 KiB",
-            "java" to "Java 堆快照变化 MiB", "pss" to "进程 PSS 变化 MiB"
+            "parse" to SampleI18n.t("内核/网络解析中位 / P95 ms", "Decode / network median / P95 ms"), "repeat" to SampleI18n.t("重复加载中位 / P95 ms", "Repeat load median / P95 ms"),
+            "fps" to SampleI18n.t("实际绘制 / 素材 FPS", "Draw / source FPS"), "draw" to "onDraw P95 ms", "interval" to SampleI18n.t("主线程帧间隔 P95 ms", "Main-thread interval P95 ms"),
+            "resource" to SampleI18n.t("位图+编码估算 MiB", "Bitmap + encoded estimate MiB"), "cache" to SampleI18n.t("重复加载缓存权重 KiB", "Repeat-load cache weight KiB"),
+            "java" to SampleI18n.t("Java 堆快照变化 MiB", "Java heap change MiB"), "pss" to SampleI18n.t("进程 PSS 变化 MiB", "Process PSS change MiB")
         ).forEach { (id, label) ->
             val row = metricRow(label, "—", "—", "—")
             cells[id] = (1..3).map { row.getChildAt(it) as TextView }
             table.addView(row)
         }
 
-        body.addView(text("测试说明：\n1. 普通页面：标准分辨率单 View 渲染对比。\n2. 全屏：内容区实际画布，导出实际 View 尺寸。\n3. 六 View：同一已解析实体共播（不代表滚动重绑或并发解码）。\n4. 大图小控件：64×64 dp 小控件测试降采样能力与 Bitmap 内存节约。\n测试启动前与各引擎开始前均自动执行深度 GC 归一化。测试期间视窗实时展示实测画面，测试完成后持续回放当前动画。", 11f))
-        if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) body.addView(text("当前为调试构建。结果用于本场景对比，不代表发布版或所有设备。", 11f))
+        body.addView(text(SampleI18n.t("测试说明：\n1. 普通页面：标准分辨率单 View 渲染对比。\n2. 全屏：内容区实际画布，导出实际 View 尺寸。\n3. 六 View：同一已解析实体共播（不代表滚动重绑或并发解码）。\n4. 大图小控件：64×64 dp 小控件测试降采样能力与 Bitmap 内存节约。\n测试启动前与各引擎开始前均自动执行深度 GC 归一化。测试期间视窗实时展示实测画面，测试完成后持续回放当前动画。", "Scenarios:\n1. Single view: standard-size rendering.\n2. Fullscreen: actual content canvas; view dimensions are exported.\n3. Six views: one shared decoded entity, not concurrent decode or scrolling.\n4. Small widget: 64 × 64 dp downsampling and bitmap memory.\nGC is run before testing and each engine. The preview shows live measurements, then resumes playback."), 11f))
+        if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) body.addView(text(SampleI18n.t("当前为调试构建。结果用于本场景对比，不代表发布版或所有设备。", "Debug build. Results describe this scenario, not release builds or all devices."), 11f))
 
         DemoUi.polish(body)
         DemoUi.styleButton(start, true)
@@ -247,7 +257,7 @@ class PerformanceActivity : Activity() {
 
         // 进入页面前自动执行一次 GC 归一化，并展示初始动画预览
         BenchmarkGcHelper.forceGcAndStabilize {
-            status.text = "已完成页面进入 GC 归一化，基准内存：${it.javaHeapBytes / 1048576} MiB"
+            status.text = SampleI18n.t("已完成页面进入 GC 归一化，基准内存：${it.javaHeapBytes / 1048576} MiB", "Initial GC complete · Java heap: ${it.javaHeapBytes / 1048576} MiB")
             showLivePreview(currentPreviewEngine)
         }
 
@@ -258,12 +268,12 @@ class PerformanceActivity : Activity() {
         if (currentPreviewEngine == "svga-next" || currentPreviewEngine == "readable") {
             previewSvgaNextBtn.text = "SVGA-Next ✓"
             DemoUi.styleButton(previewSvgaNextBtn, true)
-            previewOfficialBtn.text = "官方"
+            previewOfficialBtn.text = SampleI18n.t("官方", "Official")
             DemoUi.styleButton(previewOfficialBtn)
         } else {
             previewSvgaNextBtn.text = "SVGA-Next"
             DemoUi.styleButton(previewSvgaNextBtn)
-            previewOfficialBtn.text = "官方 ✓"
+            previewOfficialBtn.text = SampleI18n.t("官方 ✓", "Official ✓")
             DemoUi.styleButton(previewOfficialBtn, true, DemoUi.officialSelected)
         }
     }
@@ -286,7 +296,7 @@ class PerformanceActivity : Activity() {
             sources[index]
         } else {
             val url = customUrlEdit.text.toString().trim()
-            if (DemoUi.isHttpUrl(url)) BenchmarkSource.Network(url, "自定义 · $url") else null
+            if (DemoUi.isHttpUrl(url)) BenchmarkSource.Network(url, SampleI18n.t("自定义 · $url", "Custom · $url")) else null
         }
     }
 
@@ -295,7 +305,7 @@ class PerformanceActivity : Activity() {
         stopCurrentPreview()
         preview.removeAllViews()
         val currentSource = getSelectedSource() ?: run {
-            previewStatus.text = "请输入有效的网络地址，再点击预览"
+            previewStatus.text = SampleI18n.t("请输入有效的网络地址，再点击预览", "Enter a valid URL, then tap Preview")
             return
         }
         val dm = resources.displayMetrics
@@ -308,7 +318,7 @@ class PerformanceActivity : Activity() {
         }
 
         if (engineId == "svga-next" || engineId == "readable") {
-            previewStatus.text = "SVGA-Next · 正在加载预览…"
+            previewStatus.text = SampleI18n.t("SVGA-Next · 正在加载预览…", "SVGA-Next · Loading preview…")
             val player = SVGAImageView(this).apply {
                 scaleType = ImageView.ScaleType.FIT_CENTER
                 loops = 0
@@ -325,18 +335,18 @@ class PerformanceActivity : Activity() {
                         if (activePreviewPlayer === player) {
                             player.setVideoItem(videoItem)
                             player.startAnimation()
-                            previewStatus.text = "【SVGA-Next 正在播放】FPS: ${videoItem.FPS} · ${videoItem.videoSize.width.toInt()}×${videoItem.videoSize.height.toInt()}"
+                            previewStatus.text = SampleI18n.t("【SVGA-Next 正在播放】FPS: ${videoItem.FPS} · ${videoItem.videoSize.width.toInt()}×${videoItem.videoSize.height.toInt()}", "SVGA-Next playing · FPS: ${videoItem.FPS} · ${videoItem.videoSize.width.toInt()}×${videoItem.videoSize.height.toInt()}")
                         } else videoItem.clear()
                     }
                 }
-                override fun onError() { runOnUiThread { if (activePreviewPlayer === player) previewStatus.text = "SVGA-Next 加载失败 · 请检查地址后重试" } }
+                override fun onError() { runOnUiThread { if (activePreviewPlayer === player) previewStatus.text = SampleI18n.t("SVGA-Next 加载失败 · 请检查地址后重试", "SVGA-Next load failed · Check the address and retry") } }
             }
             when (currentSource) {
                 is BenchmarkSource.Asset -> parser.decodeFromAssets(currentSource.path, callback)
                 is BenchmarkSource.Network -> parser.decodeFromURL(URL(currentSource.url), callback)
             }
         } else {
-            previewStatus.text = "官方 SVGAPlayer · 正在加载预览…"
+            previewStatus.text = SampleI18n.t("官方 SVGAPlayer · 正在加载预览…", "Official SVGAPlayer · Loading preview…")
             val player = dev.svganext.upstream.SVGAImageView(this).apply {
                 scaleType = ImageView.ScaleType.FIT_CENTER
                 loops = 0
@@ -353,11 +363,11 @@ class PerformanceActivity : Activity() {
                         if (activePreviewPlayer === player) {
                             player.setVideoItem(videoItem)
                             player.startAnimation()
-                            previewStatus.text = "【官方 SVGAPlayer 正在播放】FPS: ${videoItem.FPS} · ${videoItem.videoSize.width.toInt()}×${videoItem.videoSize.height.toInt()}"
+                            previewStatus.text = SampleI18n.t("【官方 SVGAPlayer 正在播放】FPS: ${videoItem.FPS} · ${videoItem.videoSize.width.toInt()}×${videoItem.videoSize.height.toInt()}", "Official SVGAPlayer playing · FPS: ${videoItem.FPS} · ${videoItem.videoSize.width.toInt()}×${videoItem.videoSize.height.toInt()}")
                         } else videoItem.clear()
                     }
                 }
-                override fun onError() { runOnUiThread { if (activePreviewPlayer === player) previewStatus.text = "官方加载失败 · 请检查地址后重试" } }
+                override fun onError() { runOnUiThread { if (activePreviewPlayer === player) previewStatus.text = SampleI18n.t("官方加载失败 · 请检查地址后重试", "Official player load failed · Check the address and retry") } }
             }
             when (currentSource) {
                 is BenchmarkSource.Asset -> parser.decodeFromAssets(currentSource.path, callback)
@@ -380,10 +390,10 @@ class PerformanceActivity : Activity() {
 
     private fun runManualGc() {
         gcButton.isEnabled = false
-        status.text = "正在执行深度 GC 归一化与引用清理…"
+        status.text = SampleI18n.t("正在执行深度 GC 归一化与引用清理…", "Running GC and clearing references…")
         BenchmarkGcHelper.forceGcAndStabilize {
             gcButton.isEnabled = true
-            status.text = "手动 GC 归一化完成，当前 Java 堆：${it.javaHeapBytes / 1048576} MiB"
+            status.text = SampleI18n.t("手动 GC 归一化完成，当前 Java 堆：${it.javaHeapBytes / 1048576} MiB", "GC complete · Java heap: ${it.javaHeapBytes / 1048576} MiB")
         }
     }
 
@@ -419,10 +429,10 @@ class PerformanceActivity : Activity() {
         if (running) return
         val enabled = if (Build.VERSION.SDK_INT >= 26) ValueAnimator.areAnimatorsEnabled()
                       else Settings.Global.getFloat(contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) > 0
-        if (!enabled) { status.text = "系统已禁用动画，启用后才能比较播放性能"; return }
+        if (!enabled) { status.text = SampleI18n.t("系统已禁用动画，启用后才能比较播放性能", "System animations are disabled. Enable them before benchmarking playback."); return }
         val selectedScenario = scenarios[scenarioSpinner.selectedItemPosition]
         val selectedSource = getSelectedSource() ?: run {
-            status.text = "请输入有效的 http:// 或 https:// 网络地址"
+            status.text = SampleI18n.t("请输入有效的 http:// 或 https:// 网络地址", "Enter a valid http:// or https:// URL")
             return
         }
         stopCurrentPreview()
@@ -450,14 +460,14 @@ class PerformanceActivity : Activity() {
         preview.requestLayout()
 
         setRunning(true)
-        conditions.text = "[${config.scenario.label}] ${config.asset} · ${config.width} × ${config.height} px · ${config.samples} 轮"
+        conditions.text = SampleI18n.t("[${config.scenario.label}] ${config.asset} · ${config.width} × ${config.height} px · ${config.samples} 轮", "[${config.scenario.label}] ${config.asset} · ${config.width} × ${config.height} px · ${config.samples} samples")
         writeState("running")
 
         val selected = BenchmarkRunner(this, preview)
         runner = selected
         selected.run(config, svgaNextFirst, {
             status.text = it
-            previewStatus.text = "【实时实测中】$it"
+            previewStatus.text = SampleI18n.t("【实时实测中】$it", "Running · $it")
         }) { result ->
             runner = null
             setRunning(false)
@@ -468,7 +478,7 @@ class PerformanceActivity : Activity() {
                 // 测试完成后，视窗自动持续播放动画，方便用户现场查验
                 showLivePreview(currentPreviewEngine)
             }, onFailure = { error ->
-                status.text = "未完成：${error.message}"
+                status.text = SampleI18n.t("未完成：${error.message}", "Incomplete: ${error.message}")
                 writeState("failed", error.message)
                 showLivePreview(currentPreviewEngine)
             })
@@ -515,10 +525,16 @@ class PerformanceActivity : Activity() {
             columns[2].text = officialCache?.get(key) ?: "—"
         }
         val failures = byId.values.filter { it.optString("status", "complete") != "complete" }
-        status.text = if (failures.isNotEmpty()) "测试结束 · ${failures.joinToString { "${it.getString("label")}：${it.optString("error")}" }}"
-            else if (previous) "上次实测 · ${data.getJSONObject("device").getString("model")} / API ${data.getJSONObject("device").getInt("sdk")}" else "实测完成 · ${data.getJSONObject("device").getString("model")} / API ${data.getJSONObject("device").getInt("sdk") }"
-        val scenarioLabel = data.optString("scenario_label", data.optString("scenario", "普通页面"))
-        conditions.text = "[$scenarioLabel] ${data.getString("asset")} · ${data.getInt("samples")} 轮 · ${data.getInt("width_px")} × ${data.getInt("height_px")} px · ${data.getString("captured_at_utc")}"
+        status.text = if (failures.isNotEmpty()) {
+            SampleI18n.t("测试结束（部分失败） · ", "Benchmark finished (with failures) · ") +
+                failures.joinToString { engine ->
+                    localizedEngineLabel(engine.optString("id")) + ": " + SampleI18n.details(engine.optString("error"))
+                }
+        } else if (previous) SampleI18n.t("上次实测 · ${data.getJSONObject("device").getString("model")} / API ${data.getJSONObject("device").getInt("sdk")}", "Previous result · ${data.getJSONObject("device").getString("model")} / API ${data.getJSONObject("device").getInt("sdk")}")
+        else SampleI18n.t("实测完成 · ${data.getJSONObject("device").getString("model")} / API ${data.getJSONObject("device").getInt("sdk")}", "Benchmark complete · ${data.getJSONObject("device").getString("model")} / API ${data.getJSONObject("device").getInt("sdk")}")
+        val scenarioLabel = BenchmarkScenario.entries.firstOrNull { it.name == data.optString("scenario") }?.label
+            ?: SampleI18n.t("普通页面", "Single view")
+        conditions.text = SampleI18n.t("[$scenarioLabel] ${data.getString("asset")} · ${data.getInt("samples")} 轮 · ${data.getInt("width_px")} × ${data.getInt("height_px")} px · ${data.getString("captured_at_utc")}", "[$scenarioLabel] ${data.getString("asset")} · ${data.getInt("samples")} samples · ${data.getInt("width_px")} × ${data.getInt("height_px")} px · ${data.getString("captured_at_utc")}")
         export.isEnabled = !running
     }
 
@@ -536,7 +552,7 @@ class PerformanceActivity : Activity() {
         runner?.close(); runner = null
         if (running) {
             setRunning(false)
-            status.text = "已停止，未生成本轮结果"
+            status.text = SampleI18n.t("已停止，未生成本轮结果", "Stopped · No result for this run")
             writeState("cancelled")
             showLivePreview(currentPreviewEngine)
         }
@@ -553,9 +569,9 @@ class PerformanceActivity : Activity() {
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode == 7 && resultCode == RESULT_OK) data?.data?.let { uri ->
-            runCatching { checkNotNull(contentResolver.openOutputStream(uri)) { "无法打开目标文件" }.use { it.write(checkNotNull(report).toString(2).toByteArray()) } }
-                .onSuccess { Toast.makeText(this, "已导出实测数据", Toast.LENGTH_SHORT).show() }
-                .onFailure { Toast.makeText(this, "导出失败：${it.message}", Toast.LENGTH_SHORT).show() }
+            runCatching { checkNotNull(contentResolver.openOutputStream(uri)) { SampleI18n.t("无法打开目标文件", "Could not open destination file") }.use { it.write(checkNotNull(report).toString(2).toByteArray()) } }
+                .onSuccess { Toast.makeText(this, SampleI18n.t("已导出实测数据", "Benchmark data exported"), Toast.LENGTH_SHORT).show() }
+                .onFailure { Toast.makeText(this, SampleI18n.t("导出失败：${it.message}", "Export failed: ${it.message}"), Toast.LENGTH_SHORT).show() }
         }
     }
 
