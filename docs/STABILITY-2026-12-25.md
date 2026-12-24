@@ -28,6 +28,13 @@ Second integrated JVM/Robolectric run: 208 tests (core 33, player 89, runtime 45
 - [Device smoke 51626053272](https://github.com/rendonglugit/svga-next/actions/runs/51626053272) built both APKs on API 23 and 35 but both emulator-start jobs were cancelled. The original two artifacts show `emulator: command not found`. No instrumented tests ran and there is no device result. The Android SDK action had installed the emulator but its directory was not on PATH. The EXIT trap then waited on an unavailable device.
 - The launcher now invokes the SDK emulator/adb by absolute path, pins the emulator serial, fails when the launch process exits, bounds ADB/cleanup and test waits, and preserves diagnostics and exact test-report validation. Eleven Python gate/harness tests (including four new synthetic executable/launch/error-path regressions) run successfully locally. These do not simulate actual Android framework test success; repeat the two real emulator jobs.
 
+## Android API 35 smoke passed; API 23 full-framework readiness (01:40 UTC+08)
+
+- [Android verification 51632159628](https://github.com/rendonglugit/svga-next/actions/runs/51632159628) passed on `68844ab`; downloaded CI report shows the same 208 tests, zero failures/ignored, and source audit/build passed.
+- [Device smoke 51632159669](https://github.com/rendonglugit/svga-next/actions/runs/51632159669): API 35 completed **3/3**, zero failures/errors/skips, verified against the original XML and strict validator output. This is emulator evidence only.
+- API 23 booted but its test APK installation failed (Ddmlib `Failed to install-write all apks`, original XML reports 0 tests). Its logcat shows first-boot /data encryption followed by `restart_framework` while the harness was beginning the test run. Therefore requiring only `sys.boot_completed` was premature. No API 23 application test result exists.
+- The harness now requires two consecutive observations of boot completion, no pending minimal-framework encryption state, and a responsive Settings package lookup before installation. A synthetic regression covers the encryption and package-manager transition; all 12 Python gate/harness tests pass. Actual API 23 and API 35 must rerun on the new exact snapshot.
+
 ## Remaining acceptance
 
 - Execute the emulator smoke on API 23 and API 35; preserve the exact app/test APK hashes and original results.

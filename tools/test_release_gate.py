@@ -163,6 +163,20 @@ shift 2
 printf '%s\n' "$*" >> adb-calls.txt
 case "$*" in
   "shell getprop sys.boot_completed") echo "${MOCK_BOOT:-1}";;
+  "shell getprop vold.decrypt")
+    if [[ "${MOCK_ENCRYPTION:-0}" = 1 && ! -f decrypt-observed ]]; then
+      touch decrypt-observed
+      echo trigger_restart_min_framework
+    else
+      echo trigger_restart_framework
+    fi;;
+  "shell pm path com.android.settings")
+    if [[ "${MOCK_PM_DELAY:-0}" = 1 && ! -f pm-observed ]]; then
+      touch pm-observed
+      echo "Error: package manager is not yet ready"
+    else
+      echo package:/system/priv-app/Settings/Settings.apk
+    fi;;
   "shell getprop ro.build.version.sdk") echo "${MOCK_API:-35}";;
 esac
 """)
@@ -216,6 +230,15 @@ exit "${MOCK_GRADLE_EXIT:-0}"
         self.assertNotEqual(0, result.returncode)
         self.assertIn("Emulator exited before completing boot", result.stderr)
         self.assertFalse((self.root / "gradle-called").exists())
+
+    def test_minimal_encryption_boot_and_unready_pm_are_not_accepted(self):
+        result = self.run_harness(MOCK_ENCRYPTION="1", MOCK_PM_DELAY="1")
+        self.assertEqual(0, result.returncode, result.stderr)
+        calls = (self.root / "adb-calls.txt").read_text()
+        self.assertEqual(4, calls.count("shell getprop vold.decrypt"))
+        self.assertEqual(3, calls.count("shell pm path com.android.settings"))
+        self.assertTrue((self.root / "gradle-called").exists())
+        self.assertIn("Full Android framework is ready", (self.root / "device-smoke/framework-ready.txt").read_text())
 
     def test_wrong_api_and_gradle_failure_do_not_validate(self):
         result = self.run_harness(MOCK_API="23")
