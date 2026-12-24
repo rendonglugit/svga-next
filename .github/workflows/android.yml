@@ -17,6 +17,8 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
       - name: Audit source boundaries
         run: python3 tools/audit_sources.py
+      - name: Check generated documentation
+        run: python3 tools/sync_docs.py --check
       - name: Test and assemble
         run: ./gradlew :svga-core:test :svga-player:testDebugUnitTest :svga-runtime:testDebugUnitTest :svga-compat:testDebugUnitTest :sample:testDebugUnitTest :sample:assembleDebug :sample:assembleBenchmark :svga-player:assembleRelease :svga-runtime:assembleRelease :svga-compat:assembleRelease --continue
       - uses: actions/upload-artifact@v6

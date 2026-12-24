@@ -1,19 +1,23 @@
 # SVGA-Next
 
 <p align="center">
-  <strong>Next-Generation High-Performance, Lifecycle-Aware, Resource-Safe SVGA Player &amp; Resource Runtime for Android</strong>
+  <strong>SVGA playback, resource ownership and legacy migration for Android</strong>
 </p>
 
 <p align="center">
   <a href="README.md">English</a> | <a href="README.zh-CN.md">简体中文</a> | <a href="https://rendonglugit.github.io/svga-next/">GitHub Pages</a>
 </p>
 
-<p align="center">
-  <img src="https://img.shields.io/badge/version-0.1.4-blue.svg" alt="Version 0.1.4" />
-  <img src="https://img.shields.io/badge/license-Apache--2.0-green.svg" alt="License Apache-2.0" />
-  <img src="https://img.shields.io/badge/Android-API%2021%2B%20(Compile%2035)-brightgreen.svg" alt="Android API" />
-  <img src="https://img.shields.io/badge/Kotlin-2.1.0-purple.svg" alt="Kotlin 2.1.0" />
-</p>
+<!-- SYNC:STATUS:BEGIN -->
+[![Maven Central 0.1.4](https://img.shields.io/badge/Maven%20Central-0.1.4-blue.svg)](https://central.sonatype.com/artifact/io.github.rendonglugit/svga-compat/0.1.4) ![main 0.1.5-SNAPSHOT](https://img.shields.io/badge/main-0.1.5--SNAPSHOT-teal.svg) ![Apache 2.0](https://img.shields.io/badge/license-Apache--2.0-green.svg) ![Android API 21+](https://img.shields.io/badge/Android-API%2021%2B-green.svg) ![Kotlin 2.1.0](https://img.shields.io/badge/Kotlin-2.1.0-purple.svg)
+
+| Status | Version and scope |
+|---|---|
+| Maven Central | `0.1.4`, published P0 and existing capabilities; [release workflow](https://github.com/rendonglugit/svga-next/actions/runs/51612214048) |
+| Main / Demo | `0.1.5-SNAPSHOT`, P1/P2 and bilingual sample from source; no new Maven publication |
+| Validated source baseline | `e388ad5`: 182 passing tests / 169 audited source files; [Android CI / APK](https://github.com/rendonglugit/svga-next/actions/runs/51618981875) |
+| Real-device evidence | Historical `0.1.3`; no new P1/P2 device comparison |
+<!-- SYNC:STATUS:END -->
 
 ---
 
@@ -24,16 +28,20 @@
 
 It uses an independent `dev.svganext.*` namespace so it can run side-by-side with legacy `com.opensource.svgaplayer`, or use `svga-compat` for import/XML-preserving migration. Validate business assets, callback/audio behavior and decode limits before production rollout; API compatibility is not a guarantee that every asset or behavior is identical.
 
-## Why SVGA-Next?
+## Capabilities by version
 
-- **Explicit Ownership (`ResourceLease`)**: Every successful load transfers an independent client lease. Cache eviction never invalidates actively playing views; cancellation releases undelivered leases cleanly.
-- **Byte-Sized LRU Cache & Active Protection**: Budgets cache ownership by estimated bitmap, encoded, frame and shape data (`ByteSizedCache`) with an entry count cap; this is not a hard process memory limit. In-use animations are never evicted while playing; idle entries expire cleanly.
-- **Request Coalescing & Pure Disk Prefetch**: Concurrent requests for the same source share a single decode/download. `prefetchToDisk` warms disk cache without allocating Bitmaps or `SoundPool` samples.
-- **Flattened Frame Data & Reduced Frame Allocations**: `SVGAVideoSpriteFrameEntity` packs affine matrix, alpha, and layout bounds into an unboxed `FloatArray(11)`, reducing per-frame `Matrix` and `SVGARect` objects during parsing; draw-time allocations still exist.
-- **Fine-Grained I/O & Atomic Cache Staging**: Per-key `KeyedFileLocks` replace the global file lock; `publishCacheFile` and temp-dir staging prevent half-written/corrupt disk caches (with automatic self-healing).
-- **Matte Allocation Fix**: Reuses `shareMatteCanvas` / `sharedMatteBitmap` instead of reallocating matte bitmaps every frame (`+1.70 MiB` PSS vs `+27.35 MiB` upstream in 3s matte playback).
-- **Independent Audio Stream Tracking**: Each `SVGADrawable` tracks its own audio `streamId`, and `SVGASoundManager` validates pool generation atomically so shared entities can stop audio independently.
-- **0-Code-Change Compatibility (`svga-compat`)**: Keeps `com.opensource.svgaplayer.*` package names, XML `app:source`, `SVGAActivitiesCache`, Safe-Clear protection, and `@JvmStatic` Java interop.
+<!-- SYNC:FEATURES:BEGIN -->
+| Capability | Availability | Evidence / boundary |
+|---|---|---|
+| Resource ownership and byte budgets | Maven 0.1.4 | ResourceLease, ByteSizedCache and lifecycle binding keep active client leases valid through cache eviction. Cache limits are estimates, not process memory caps. |
+| Coalescing and disk prefetch | Maven 0.1.4 | Same request key shares preparation; prefetchToDisk(URL) warms encoded bytes without bitmap or SoundPool sample allocation. |
+| Decode safety and sampling | Maven 0.1.4 | P0 canonical path containment, ZIP and decode admission limits, validated playback FILE publication and ORIGINAL / SMALL / MEDIUM opt-in sampling tiers. |
+| Canvas rendering and independent audio | Maven 0.1.4 | FloatArray(11) frame data, reusable full-size matte buffers, per-Drawable audio streams, forward cue crossing and static/off-screen audio suppression; not a new GPU renderer. |
+| Dynamic content and legacy migration | Maven 0.1.4 | Latest-request image replacement, inverse-transformed rectangular hit regions and legacy import/XML-preserving svga-compat; validate actual assets and API behavior. |
+| P1 renderer scratch reuse | main source | Reusable visible sprite slots and indexed matte lookup; avoid duplicate shape paths; per-sprite clip/scale and bounded exact dash cache. Full matte bounds retained. |
+| P2 foreground-first memory prefetch | main source | SvgaLoader.prefetch queues up to 16 distinct speculative keys per loader, foreground exact-key promotion/merging, no forced interruption of running decodes. |
+| P2 viewport and local diagnostics | main source | Host-set viewportVisible, diagnostics counters and onFirstFrameDrawn CPU completion; not automatic viewport polling, GPU presentation or uploaded telemetry. |
+<!-- SYNC:FEATURES:END -->
 
 ## Real-Device Benchmark Highlights (Pixel 8 / API 37, v0.1.3)
 
@@ -51,7 +59,7 @@ Measured on Pixel 8 (API 37) with identical `0.1.3` debug APK, 1 warmup, 5 load 
 | `heartbeat.svga` (`NORMAL`, Audio) | Official (`662d0dc`) | 731.00 ms | 712.777 ms | +2.84 MiB |
 
 > [!NOTE]
-> Reload speedups (`0.048–0.166 ms` vs `21.46–712.78 ms`) come from `SvgaLoader` memory cache hits & `ResourceLease.fork()`, skipping repeated decoding and `SoundPool` reconstruction. On `matteRect.svga`, fixing upstream's uncached matte bitmap allocation reduces PSS growth from `+27.35 MiB` to `+1.70 MiB`.
+> Historical reload differences (`0.048–0.166 ms` vs `21.46–712.78 ms`) primarily come from `SvgaLoader` memory cache hits & `ResourceLease.fork()`, skipping repeated decoding and `SoundPool` reconstruction. The 3-second matte PSS delta was +1.70 MiB vs +27.35 MiB upstream; not a retained-memory, peak-memory or leak measurement. Castle single-view CPU onDraw P95 was 5.777 ms Next vs 3.286 ms official. These samples do not establish universal acceleration or equal-quality repeat-load differences.
 
 ## Modules
 
@@ -61,7 +69,7 @@ Measured on Pixel 8 (API 37) with identical `0.1.3` debug APK, 1 warmup, 5 load 
 | `svga-player` | Format parsing, sampling, Canvas rendering, dynamic entities & audio | `SVGAParser` → `SVGAVideoEntity` → `SVGADrawable` → `SVGACanvasDrawer` |
 | `svga-runtime` | Android loader, request coalescing, cancellation & lifecycle-aware view | `SvgaLoader` → `ManagedSvgaImageView` |
 | `svga-compat` | 0-code-change drop-in compatibility layer for legacy `com.opensource.svgaplayer` | `SVGAImageView` → `SVGAParser` → `SVGAActivitiesCache` |
-| `sample` | Interactive demos (Dynamic Avatar/Nickname/SVIP, RecyclerView list, Profiler labs, Compat) | `MainActivity`, `DynamicDemoActivity`, `CompatDemoActivity` |
+| `sample` | Interactive demos (Dynamic Avatar/Nickname/SVIP, RecyclerView list, Profiler labs, Compat) | `MainActivity`, `RuntimeLabActivity`, `PerformanceActivity`, etc. |
 | `benchmark-upstream` | Pinned upstream source snapshot (`662d0dc`) for side-by-side benchmarking | `SVGAParser` → `SVGADrawable` |
 
 Further reading: [English demo guide](docs/DEMO.md) · [Architecture](docs/ARCHITECTURE.md) · [Migration Guide](docs/MIGRATION.md) · [Upstream Changes](docs/UPSTREAM.md) · [Design Reference](docs/DESIGN-REFERENCE.md) · [Validation](docs/VALIDATION.md)
@@ -83,6 +91,8 @@ implementation("io.github.rendonglugit:svga-runtime:0.1.4")
 // Option B (0-code-change migration): Drop-in replacement keeping com.opensource.svgaplayer.*
 implementation("io.github.rendonglugit:svga-compat:0.1.4")
 ```
+
+For local source use after publishToMavenLocal, replace the selected module version with `0.1.5-SNAPSHOT` (not a Central artifact).
 
 ### 2. Initialize Global `SvgaLoader` (Application)
 
@@ -110,6 +120,8 @@ class MainApplication : Application() {
 > [!IMPORTANT]
 > Keep `SvgaLoader` as an application-wide singleton. Do **not** create and `close()` a new `SvgaLoader` per view or screen, or cross-view cache hits and request coalescing will be lost.
 
+Register `MainApplication` as the application class in the manifest; import `dev.svganext.runtime.*`, `dev.svganext.player.SVGASoundManager`, and `dev.svganext.player.utils.log.SVGALogger`.
+
 ### 3. Use `ManagedSvgaImageView`
 
 ```xml
@@ -134,10 +146,10 @@ svgaView.bind(MainApplication.svgaLoader, request)
 
 // With per-view dynamic content (never share an SVGADynamicEntity across views)
 val dynamic = SVGADynamicEntity().apply {
-    setDynamicText("SVGA-Next", textPaint, "banner")
-    setDynamicImage(avatarBitmap, "99")
+    setDynamicText("SVGA-Next", textPaint, "nickname")
+    setDynamicImage(avatarBitmap, "avatar")
 }
-svgaView.bind(MainApplication.svgaLoader, request, dynamic)
+svgaView.bind(MainApplication.svgaLoader, SvgaRequest(SvgaSource.Asset("dynamic_gift.svga")), dynamic)
 
 // Release on ViewHolder recycle or screen teardown
 svgaView.clearRequest()
@@ -160,16 +172,16 @@ val handle = MainApplication.svgaLoader.load(request) { result ->
 handle.cancel() // Cancels undelivered load
 
 // Pure disk prefetch (no Bitmap/SoundPool allocation)
-val cancelPrefetch = SVGAParser(context).prefetchToDisk(url) { result ->
+val cancelPrefetch = SVGAParser(context).prefetchToDisk(java.net.URL(url)) { result ->
     result.onSuccess { /* Ready on disk */ }
 }
 ```
 
-**Main-branch only:** see [P1/P2 API and limits](docs/P1-P2.md) for opt-in `loader.prefetch()`, `view.viewportVisible`, and local `loader.diagnostics()`. These APIs are not in Maven 0.1.4.
+**Main-branch only:** see [P1/P2 API and limits](docs/P1-P2.md) for opt-in `loader.prefetch()`, `view.viewportVisible`, local `loader.diagnostics()`, and `view.onFirstFrameDrawn`. These APIs are not in Maven 0.1.4.
 
 ### 5. Zero-Code-Change Migration (`svga-compat`)
 
-Replace the upstream dependency via Gradle dependency substitution without changing any Kotlin/Java imports or XML layouts:
+Use dependency substitution in the consuming module, preserving Kotlin/Java imports and XML. Validate actual asset behavior and API usage before production:
 
 ```kotlin
 // app/build.gradle.kts (consuming module)
@@ -189,18 +201,25 @@ See [MIGRATION.md](docs/MIGRATION.md) for full comparison across `svga-compat`, 
 Requires JDK 17+ and Android SDK 35:
 
 ```sh
-./gradlew :svga-core:test :svga-player:testDebugUnitTest :svga-runtime:testDebugUnitTest :svga-compat:testDebugUnitTest
-./gradlew :sample:assembleDebug :svga-player:assembleRelease :svga-runtime:assembleRelease :svga-compat:assembleRelease
+./gradlew :svga-core:test :svga-player:testDebugUnitTest :svga-runtime:testDebugUnitTest :svga-compat:testDebugUnitTest :sample:testDebugUnitTest
+./gradlew :sample:assembleDebug :sample:assembleBenchmark :svga-player:assembleRelease :svga-runtime:assembleRelease :svga-compat:assembleRelease
 ```
 
-The sample APK (`sample/build/outputs/apk/debug/sample-debug.apk`) uses the local P1/P2 project modules directly. Switch between English and Simplified Chinese on the workbench. See [Demo verification guide](docs/DEMO.md).
-- **Next Runtime Lab**: Inspect real cache/coalescing/prefetch and viewport ownership behavior, ready latency and first CPU draw without presenting synthetic FPS.
+The sample uses the local project modules directly. Debug APK is for exploring features, the non-debuggable shell-profileable benchmark APK is for real-device traces. The workbench includes a source version and persistent language switch. See [Demo verification guide](docs/DEMO.md) and [Android Weekly submission notes](docs/ANDROID-WEEKLY.md).
 
-Other labs include:
-- **Profiler Labs (main)**: Single-view, fullscreen, 64dp downsample and three-engine 30s local RecyclerView stress; original-resolution decode and identical viewport sizes for the list.
-- **Automated Benchmark Suite**: Next / pinned official `662d0dc` / official + entity cache, with JSON export, P95/P99 CPU observations and a separate API 31+ [Perfetto trace workflow](docs/P1-P2.md).
-- **Dynamic Entity Demo (`DynamicDemoActivity`)**: Dynamic avatar, auto-shrinking nickname + SVIP badge via `setDynamicImage`, layer visibility (`setHidden`), click hit-testing (`setClickArea`), and dual-view isolation.
-- **Compat Demo (`CompatDemoActivity`)**: Legacy `com.opensource.svgaplayer` API compatibility & Safe-Clear verification.
+<!-- SYNC:DEMOS:BEGIN -->
+| Demo (main) | What it exercises |
+|---|---|
+| Workbench ([`MainActivity`](https://github.com/rendonglugit/svga-next/blob/main/sample/src/main/java/dev/svganext/sample/MainActivity.kt)) | Source version indicator, persistent language switch, feature-first navigation. |
+| Next Runtime Lab ([`RuntimeLabActivity`](https://github.com/rendonglugit/svga-next/blob/main/sample/src/main/java/dev/svganext/sample/RuntimeLabActivity.kt)) | Actual 2/6 same-key cold/warm requests, prefetch then foreground lookup, tier estimates, viewport release/rebind and first CPU draw. Not a native frame-presentation benchmark. |
+| Dynamic content ([`DynamicDemoActivity`](https://github.com/rendonglugit/svga-next/blob/main/sample/src/main/java/dev/svganext/sample/DynamicDemoActivity.kt)) | Avatar, nickname, badge, layer visibility, rectangular hit regions and independent two-view dynamic instances. |
+| Legacy compatibility ([`CompatDemoActivity`](https://github.com/rendonglugit/svga-next/blob/main/sample/src/main/java/dev/svganext/sample/CompatDemoActivity.kt)) | Legacy APIs and Safe-Clear scenarios using the local compat module. |
+| Three-engine benchmark ([`PerformanceActivity`](https://github.com/rendonglugit/svga-next/blob/main/sample/src/main/java/dev/svganext/sample/PerformanceActivity.kt)) | Next / official / official + entity cache, JSON, CPU P95/P99. Current repeat-load no-cache arm uses scenario sampling while the cache arms use full resolution; do not claim equal-quality repeat-load speedups. |
+| 30-second list stress ([`ListPerformanceActivity`](https://github.com/rendonglugit/svga-next/blob/main/sample/src/main/java/dev/svganext/sample/ListPerformanceActivity.kt)) | Three engines, local mixed assets, ORIGINAL resolution, equal viewports; observe counters and collect FrameTimeline separately. |
+| Single-view profiler ([`NormalPerformanceActivity`](https://github.com/rendonglugit/svga-next/blob/main/sample/src/main/java/dev/svganext/sample/NormalPerformanceActivity.kt)) | Manual normal-size playback and onDraw observation; inspect with Android Studio or Perfetto. |
+| Fullscreen profiler ([`FullscreenPerformanceActivity`](https://github.com/rendonglugit/svga-next/blob/main/sample/src/main/java/dev/svganext/sample/FullscreenPerformanceActivity.kt)) | Fullscreen playback on the actual content area; local fixture default. |
+| Small-widget profiler ([`DownsamplePerformanceActivity`](https://github.com/rendonglugit/svga-next/blob/main/sample/src/main/java/dev/svganext/sample/DownsamplePerformanceActivity.kt)) | Manual bitmap sampling comparison in a 64dp widget; inspect image quality and size separately. |
+<!-- SYNC:DEMOS:END -->
 
 ## License & Attribution
 

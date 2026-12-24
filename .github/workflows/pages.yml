@@ -27,6 +27,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v5
+      - name: Check generated documentation
+        run: python3 tools/sync_docs.py --check
       - name: Setup Pages
         uses: actions/configure-pages@v5
       - name: Upload artifact

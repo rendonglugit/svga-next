@@ -35,7 +35,7 @@ View B 离开销毁                                 = 引用归零 ➔ 执行底
 ```
 
 - **幂等且线程安全**：`ResourceLease.close()` 幂等可重入；客户端通过 `fork()` 获取独立租约，绝不相互干扰。
-- **锁外清理防死锁**：`SharedResource.release()` 在 `synchronized(lock)` 块内完成计数递减并取出待回收对象后，**在锁外执行 `dispose`**，避免外部清理回调导致锁反转或阻塞其他线程读取租约。
+- **锁外清理防死锁**：`SharedResource.release()` 在 `synchronized(lock)` 块内完成计数递减并取出待回收对象后，**在 SharedResource 自身的锁外执行 `dispose`**；但当前 Runtime complete 仍可能持有外层 loader 锁，需进一步缩小锁粒度。
 - **Per-Drawable 状态隔离**：抽出 `SVGAAudioPlayback` 与 Drawable 独立的 `antiAlias`，共享同一实体的多 View 拥有各自的音频流 ID 与停止/暂停状态，互不干扰。
 
 ---
@@ -104,7 +104,7 @@ const val FRAME_DATA_SIZE = 11
 - 若将每个 View 的目标宽高直接拆分进全局内存缓存 Key，反而更容易造成多尺寸缓存碎片、动态文本降采样失真与 `SoundPool` 音频重复装载，因此共享缓存统一按资源来源保存单份全分辨率实体更稳健。
 
 #### SVGA-Next 优化
-- **按 `SvgaSource` 单一全分辨率共享**：`SvgaRequest(source)` 默认统一按资源身份共享同一只读 `SVGAVideoEntity`，由各个 `SVGADrawable` 各自隔离播放与音频状态；保留 `svga-player` 上的 `SVGAParser.setFrameSize` 供需要显式单次降采样的场景使用。
+- **按 `SvgaSource` 单一全分辨率共享**：`SvgaRequest(source)` 默认统一按资源身份共享同一只读 `SVGAVideoEntity`，由各个 `SVGADrawable` 各自隔离播放与音频状态；`SMALL/MEDIUM` 可选采样档隔离实体缓存键，`svga-player` 的 `SVGAParser.setFrameSize` 仍供直接 parser 接入使用。
 - **代次门控（`GenerationGate`）**：每次 `bind()` 递增代次，过期回调即便完成也无法安装到新绑定上，其多余租约会被立即关闭。
 - **延迟安全释放**：View 临时 detach 或不可见时，立即取消尚未交付的请求；已显示资源通过 `deferredRelease` 排入主线程队列延迟清理，列表快速滑回时可零重载继续播放。
 

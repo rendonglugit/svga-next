@@ -50,7 +50,7 @@ adb shell am start -S -W -n dev.svganext.sample/.PerformanceActivity \
 
 ## 性能复核后的测量协议（尚未生成新真机数据）
 
-- 测试页面增加「官方 + 实体缓存」对照：官方解析器不修改，重复加载和 main 列表缓存对照使用 32 MiB 的全分辨率缓存；三方比较可区分缓存收益和内核收益（权重定义不同，记录实际命中情况）。导出保留三方原始采样。
+- 测试页面增加「官方 + 实体缓存」对照：官方解析器不修改，重复加载和 main 列表缓存对照使用 32 MiB 的全分辨率缓存；缓存收益与内核收益要分开（权重定义不同）。当前官方无缓存 repeatedLoad 使用场景采样，而 Next/官方+缓存使用原图，重复加载结果不能称为等画质对照；三方 30 秒列表压测均使用原图解码。导出保留三方原始采样。
 - FULLSCREEN 在 Activity 内容区铺满实际 View，导出 `actual_view_sizes_px`。历史 0.1.3 的 FULLSCREEN 仅解析目标为屏幕大小，实际预览区 360dp。LIST 仅同实体六 View 共播，不能当作并发首次加载或滚动场景。
 - 新 cache_owned_bytes 是预算权重（Next 含帧/Shape 近似权重），不要与旧版位图/编码字节直接相减。estimated_resource_bytes 保留旧口径。
 - 发布版对照须固定源码 SHA、素材 SHA、设备、实际尺寸、音频配置，随机/交叉引擎顺序，先测单次/重复/并发解码，再测实际帧时。应使用 release/profileable APK 和 Perfetto FrameTimeline；本页 onDraw/主线程回调仍不等于 GPU 或 JankStats。

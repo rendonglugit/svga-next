@@ -1,0 +1,31 @@
+{
+  "publishedVersion": "0.1.4",
+  "publishedCommit": "df3912091b4a14f7947f70d1d7b5cfe2c41d3ff7",
+  "publishedRun": 51612214048,
+  "validatedSourceCommit": "e388ad5efc325cdfbe2e5c46264e875294c493de",
+  "validatedSourceRun": 51618981875,
+  "validatedTests": 182,
+  "validatedSourceFiles": 169,
+  "historicalDeviceBenchmarkVersion": "0.1.3",
+  "features": [
+    {"stage":"released","en":"Resource ownership and byte budgets","zh":"资源租约与字节预算","enDetail":"ResourceLease, ByteSizedCache and lifecycle binding keep active client leases valid through cache eviction. Cache limits are estimates, not process memory caps.","zhDetail":"ResourceLease、ByteSizedCache 与生命周期绑定；缓存淘汰不使活跃租约失效。缓存限额是估算，不是进程内存硬上限。"},
+    {"stage":"released","en":"Coalescing and disk prefetch","zh":"在途合并与磁盘预取","enDetail":"Same request key shares preparation; prefetchToDisk(URL) warms encoded bytes without bitmap or SoundPool sample allocation.","zhDetail":"相同请求键共享准备过程；prefetchToDisk(URL) 预热编码文件，不分配位图或 SoundPool 采样。"},
+    {"stage":"released","en":"Decode safety and sampling","zh":"解码安全及采样档","enDetail":"P0 canonical path containment, ZIP and decode admission limits, validated playback FILE publication and ORIGINAL / SMALL / MEDIUM opt-in sampling tiers.","zhDetail":"P0 路径边界、ZIP 和解码准入限额、播放 FILE 验证后发布，以及 ORIGINAL / SMALL / MEDIUM 可选采样档。"},
+    {"stage":"released","en":"Canvas rendering and independent audio","zh":"Canvas 绘制与独立音频","enDetail":"FloatArray(11) frame data, reusable full-size matte buffers, per-Drawable audio streams, forward cue crossing and static/off-screen audio suppression; not a new GPU renderer.","zhDetail":"FloatArray(11) 帧数据、全尺寸遮罩缓冲复用、Drawable 独立音频、正向跨帧触发和静态/离屏音频抑制；不是新 GPU 渲染器。"},
+    {"stage":"released","en":"Dynamic content and legacy migration","zh":"动态内容与存量迁移","enDetail":"Latest-request image replacement, inverse-transformed rectangular hit regions and legacy import/XML-preserving svga-compat; validate actual assets and API behavior.","zhDetail":"最新请求优先的图片替换、逆变换矩形热区及保留旧 import/XML 的 svga-compat；仍需验证真实素材和 API 行为。"},
+    {"stage":"source","en":"P1 renderer scratch reuse","zh":"P1 绘制热点复用","enDetail":"Reusable visible sprite slots and indexed matte lookup; avoid duplicate shape paths; per-sprite clip/scale and bounded exact dash cache. Full matte bounds retained.","zhDetail":"复用可见 sprite 和 matte 索引、避免重复 Path、每 sprite 复用裁切/缩放和有界精确虚线缓存；保持全尺寸遮罩。"},
+    {"stage":"source","en":"P2 foreground-first memory prefetch","zh":"P2 前台优先的内存预取","enDetail":"SvgaLoader.prefetch queues up to 16 distinct speculative keys per loader, foreground exact-key promotion/merging, no forced interruption of running decodes.","zhDetail":"SvgaLoader.prefetch 每 loader 最多排队 16 个不同预取键，前台同键提升/合并，不强制中断已运行解码。"},
+    {"stage":"source","en":"P2 viewport and local diagnostics","zh":"P2 视口与本地诊断","enDetail":"Host-set viewportVisible, diagnostics counters and onFirstFrameDrawn CPU completion; not automatic viewport polling, GPU presentation or uploaded telemetry.","zhDetail":"宿主设置 viewportVisible、diagnostics 计数及 onFirstFrameDrawn CPU 完成回调；不自动轮询视口、不等于 GPU 呈现、无遥测上传。"}
+  ],
+  "demos": [
+    {"activity":"MainActivity","en":"Workbench","zh":"工作台","enDetail":"Source version indicator, persistent language switch, feature-first navigation.","zhDetail":"源码版本展示、持久语言切换、按功能导航。"},
+    {"activity":"RuntimeLabActivity","en":"Next Runtime Lab","zh":"Next 运行时实验室","enDetail":"Actual 2/6 same-key cold/warm requests, prefetch then foreground lookup, tier estimates, viewport release/rebind and first CPU draw. Not a native frame-presentation benchmark.","zhDetail":"真实 2/6 路同键冷/热请求、预取后前台查询、采样估算、视口释放/重绑及首个 CPU draw；不是屏幕呈现基准。"},
+    {"activity":"DynamicDemoActivity","en":"Dynamic content","zh":"动态替换","enDetail":"Avatar, nickname, badge, layer visibility, rectangular hit regions and independent two-view dynamic instances.","zhDetail":"头像、昵称、徽章、图层显隐、矩形热区及双 View 动态实例隔离。"},
+    {"activity":"CompatDemoActivity","en":"Legacy compatibility","zh":"存量兼容","enDetail":"Legacy APIs and Safe-Clear scenarios using the local compat module.","zhDetail":"本地 compat 模块的旧 API 与 Safe-Clear 场景。"},
+    {"activity":"PerformanceActivity","en":"Three-engine benchmark","zh":"三引擎基准","enDetail":"Next / official / official + entity cache, JSON, CPU P95/P99. Current repeat-load no-cache arm uses scenario sampling while the cache arms use full resolution; do not claim equal-quality repeat-load speedups.","zhDetail":"Next / 官方 / 官方+实体缓存、JSON、CPU P95/P99。当前无缓存重加载组用场景采样，缓存组为原图；不能声称等画质重加载加速。"},
+    {"activity":"ListPerformanceActivity","en":"30-second list stress","zh":"30 秒列表压测","enDetail":"Three engines, local mixed assets, ORIGINAL resolution, equal viewports; observe counters and collect FrameTimeline separately.","zhDetail":"三引擎本地混合素材、原图和等视口；观测计数，单独采集 FrameTimeline。"},
+    {"activity":"NormalPerformanceActivity","en":"Single-view profiler","zh":"单 View Profiler","enDetail":"Manual normal-size playback and onDraw observation; inspect with Android Studio or Perfetto.","zhDetail":"手动普通尺寸播放与 onDraw 观测，配合 Android Studio 或 Perfetto。"},
+    {"activity":"FullscreenPerformanceActivity","en":"Fullscreen profiler","zh":"全屏 Profiler","enDetail":"Fullscreen playback on the actual content area; local fixture default.","zhDetail":"实际内容区全屏播放，默认本地素材。"},
+    {"activity":"DownsamplePerformanceActivity","en":"Small-widget profiler","zh":"小控件 Profiler","enDetail":"Manual bitmap sampling comparison in a 64dp widget; inspect image quality and size separately.","zhDetail":"64dp 控件手动采样对比；分别观察画质及尺寸。"}
+  ]
+}

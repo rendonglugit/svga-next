@@ -59,7 +59,7 @@ SVGA-Next 提供了三条迁移路径，业务可根据改动预算进行选择�
 * 改动量：0 行代码、0 行 XML       * 改动量：极小（批量改包名）     * 改动量：中等（重构 View 与绑定）
 * 依赖：svga-compat                * 依赖：svga-player              * 依赖：svga-runtime
 * 适用：快速上线、源码平滑迁移   * 适用：不想引额外模块的自研项目 * 适用：新功能、复杂高频动效重构
-* 特性：SafeClear、自动初始化      * 保留：原有 API 写法            * 彻底根治：内存泄漏与多 View 共享
+* 特性：SafeClear、自动初始化      * 保留：原有 API 写法            * 资源所有权：多 View 共享与释放
 ```
 
 ---
@@ -92,7 +92,7 @@ dependencies {
 - **代码中**：继续使用 `import com.opensource.svgaplayer.*`，无需改动任何导入语句。
 - **XML 布局中**：继续使用 `<com.opensource.svgaplayer.SVGAImageView app:source="xxx.svga" />`，照常自动起播。
 - **Java 静态与源码兼容**：常见 `com.opensource.svgaplayer.*` 业务代码无需改动即可迁移；官方 2.4.0 废弃的 `SVGAParser.parse(...)` 重载未保留。
-- **Safe-Clear 自动保护**：老业务在 `onDestroy` 里调用的 `videoItem.clear()`，若该实体仍有其他 View 正在播放，会被自动安全拦截，杜绝黑屏崩溃。
+- **Safe-Clear 自动保护**：老业务在 `onDestroy` 里调用的 `videoItem.clear()`，若该实体仍有其他 View 正在播放，会被自动安全拦截，降低共享实体被提前清理导致黑屏或崩溃的风险。
 - **自动初始化**：内置 `SvgaInitProvider` 在启动时完成音频与缓存配置，`Application` 零侵入。
 
 ---
@@ -135,7 +135,7 @@ dependencies {
 
 ### 路线 B：全面升级至 Runtime 架构（强烈推荐）
 
-适用于希望从根本上根治 SVGA 内存泄漏、彻底实现多 View 共享动画（如直播间聊天区+公屏+全屏动效复用相同资源）的项目。
+适用于希望通过显式租约管理资源、支持多个 View 共享动画（如直播间聊天区+公屏+全屏动效复用相同资源）的项目。
 
 #### 1. 替换依赖
 引入包含生命周期管理的 `svga-runtime`（自动传递依赖 `svga-player` 和 `svga-core`）：
@@ -242,8 +242,8 @@ override fun onDestroy() {
 迁移过程中，请对照以下核对清单进行全项目扫描：
 
 - [ ] **全局搜查 `com.opensource.svgaplayer`**：确保代码 import 和 XML 中无任何残留。
-- [ ] **全局搜查 `.clear()` 重点排查 `SVGAVideoEntity`**：将业务层所有手动调用的 `videoItem?.clear()` 全部删除。
+- [ ] **全局搜查 `.clear()` 重点排查 `SVGAVideoEntity`**：只对由 Runtime lease 管理的实体移除直接 clear，改为关闭 lease 或 clearRequest；直接 player 自己拥有的实体仍需按生命周期 clear。
 - [ ] **排查 XML 中的 `app:source`**：检查所有布局文件，若使用了 `ManagedSvgaImageView`，必须删除 `app:source` 并改在 Kotlin/Java 中调用 `view.bind()`。
 - [ ] **检查 `onFinished()` 业务逻辑**：确认业务回调中没有依赖“调用 `stopAnimation()` 时也会触发 `onFinished`”的旧版 Bug。
 - [ ] **确认音频初始化**：在 `Application.onCreate` 中已添加 `SVGASoundManager.init()`。
-- [ ] **按需核对显式降采样调用**：`svga-runtime` 的 `SvgaRequest` 默认共享单份全分辨率实体；仅在直接使用 `svga-player` 的 `SVGAParser.setFrameSize` 时需要调用方自行管理独立采样实例。
+- [ ] **按需核对显式降采样调用**：`svga-runtime` 的 `SvgaRequest` 默认共享单份全分辨率实体；可显式设置 `SMALL`（128px）或 `MEDIUM`（256px）采样档，对应不同实体缓存键；直接 player 的 `SVGAParser.setFrameSize` 由调用方自行负责实体所有权。

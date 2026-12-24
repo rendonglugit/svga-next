@@ -64,3 +64,7 @@ View detach、临时 detach 或不可见时立即取消未交付请求；已显�
 ## main: P1/P2（未发布）
 
 每个 Drawer 按源 sprite 列表准备 O(sprite count) 元数据和可见 scratch slots；按帧更新可见性，不复制整个帧计划。matte slot 复用，向量 clip/scale/dash 复用精确参数；不改变全尺寸遮罩 compositing。前台 load 保持合并和租约契约，可选 memory prefetch 每 loader 限 16 个不同 queued flight、空闲时一次启动一个；前台可抢先启动 exact queued key，不抢占已经开始的解码。宿主显式 viewportVisible 控制 offscreen 所有权；本地 diagnostics 只计数和准备回调时间，不能当作实际首帧。见 [P1/P2](P1-P2.md)。
+
+### 最新锁粒度复核
+
+ResourceLease 与 ByteSizedCache 的自身锁外执行 dispose，不代表外层调用者没有持锁。当前 SvgaLoader.complete 仍在 loader monitor 内调用 cache.putAndAcquire；淘汰清理可能阻塞同 loader 的请求/取消/诊断。需分离提交状态与清理阶段，保持缓存发布和租约转移原子性；见 [最新 review](REVIEW-2026-12-25.md)。

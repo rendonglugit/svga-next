@@ -15,14 +15,19 @@ English is selected on English system locales (or use the workbench's persistent
 
 ## Evidence, not marketing scores
 
-| Demo | What it verifies | Interpretation |
-|---|---|---|
-| Next Runtime Lab | Real same-key request/cache/coalescing, speculative preparation, host viewport ownership, ready and first CPU draw observations | Local measured results from the current runtime; cache misses/rejections are visible, not treated as zero. Not a GPU/frame-presentation benchmark. |
-| Dynamic content | Independent avatars/text/badges, layer visibility, inverse-transformed hit areas, separate view instances | Business asset compatibility and visual inspection; not pixel-perfect masking claims. |
-| Legacy compatibility | Existing `com.opensource.svgaplayer` API and shared resource ownership | Demonstrates migration with project substitution, not a universal guarantee for every upstream asset. |
-| Three-engine benchmark | SVGA-Next, pinned official, official + entity cache; warm decode vs repeat load and P95/P99 CPU drawing observations | Equal workload for the selected scenario. Cache hit performance is distinct from parse performance. |
-| List stress | Three engines on the same local materials, ORIGINAL decoding, matching viewports and a fixed 30s scroll | Observe lifecycle, resource estimates, actual success/failure and trace separately. |
-| Dedicated profiler labs | Normal, fullscreen and downsample comparisons | Device-dependent; use explicit size and equal assets, compare quality before lowering resolution. |
+<!-- SYNC:DEMOS:BEGIN -->
+| Demo (main) | What it exercises |
+|---|---|
+| Workbench ([`MainActivity`](https://github.com/rendonglugit/svga-next/blob/main/sample/src/main/java/dev/svganext/sample/MainActivity.kt)) | Source version indicator, persistent language switch, feature-first navigation. |
+| Next Runtime Lab ([`RuntimeLabActivity`](https://github.com/rendonglugit/svga-next/blob/main/sample/src/main/java/dev/svganext/sample/RuntimeLabActivity.kt)) | Actual 2/6 same-key cold/warm requests, prefetch then foreground lookup, tier estimates, viewport release/rebind and first CPU draw. Not a native frame-presentation benchmark. |
+| Dynamic content ([`DynamicDemoActivity`](https://github.com/rendonglugit/svga-next/blob/main/sample/src/main/java/dev/svganext/sample/DynamicDemoActivity.kt)) | Avatar, nickname, badge, layer visibility, rectangular hit regions and independent two-view dynamic instances. |
+| Legacy compatibility ([`CompatDemoActivity`](https://github.com/rendonglugit/svga-next/blob/main/sample/src/main/java/dev/svganext/sample/CompatDemoActivity.kt)) | Legacy APIs and Safe-Clear scenarios using the local compat module. |
+| Three-engine benchmark ([`PerformanceActivity`](https://github.com/rendonglugit/svga-next/blob/main/sample/src/main/java/dev/svganext/sample/PerformanceActivity.kt)) | Next / official / official + entity cache, JSON, CPU P95/P99. Current repeat-load no-cache arm uses scenario sampling while the cache arms use full resolution; do not claim equal-quality repeat-load speedups. |
+| 30-second list stress ([`ListPerformanceActivity`](https://github.com/rendonglugit/svga-next/blob/main/sample/src/main/java/dev/svganext/sample/ListPerformanceActivity.kt)) | Three engines, local mixed assets, ORIGINAL resolution, equal viewports; observe counters and collect FrameTimeline separately. |
+| Single-view profiler ([`NormalPerformanceActivity`](https://github.com/rendonglugit/svga-next/blob/main/sample/src/main/java/dev/svganext/sample/NormalPerformanceActivity.kt)) | Manual normal-size playback and onDraw observation; inspect with Android Studio or Perfetto. |
+| Fullscreen profiler ([`FullscreenPerformanceActivity`](https://github.com/rendonglugit/svga-next/blob/main/sample/src/main/java/dev/svganext/sample/FullscreenPerformanceActivity.kt)) | Fullscreen playback on the actual content area; local fixture default. |
+| Small-widget profiler ([`DownsamplePerformanceActivity`](https://github.com/rendonglugit/svga-next/blob/main/sample/src/main/java/dev/svganext/sample/DownsamplePerformanceActivity.kt)) | Manual bitmap sampling comparison in a 64dp widget; inspect image quality and size separately. |
+<!-- SYNC:DEMOS:END -->
 
 The renderer keeps the Canvas backend. P1 scratch reuse, exact dash caching and matte grouping are covered by targeted JVM/Robolectric regressions, including native bitmap pixel assertions; the Demo is not proof of an across-device GPU speedup.
 
