@@ -220,10 +220,11 @@ jobs:
           (cd assets && sha256sum *.apk > SHA256SUMS)
           # Never attach a Release to a differently targeted pre-existing tag.
           ref="refs/tags/v$VERSION"
-          existing=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v$VERSION" --jq '.object.sha' 2>/dev/null || true)
-          if [[ -z "$existing" ]]; then
-            gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" -f "ref=$ref" -f "sha=$GITHUB_SHA"
-          else
-            test "$existing" = "$GITHUB_SHA"
-          fi
+          tag_code=$(curl -sS -o tag.json -w '%{http_code}' -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' "https://api.github.com/repos/$GITHUB_REPOSITORY/git/ref/tags/v$VERSION")
+          case "$tag_code" in
+            200) jq -e --arg sha "$GITHUB_SHA" '.object.type == "commit" and .object.sha == $sha' tag.json ;;
+            404) gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" -f "ref=$ref" -f "sha=$GITHUB_SHA" ;;
+            *) echo "Unexpected tag lookup HTTP $tag_code" >&2; exit 1 ;;
+          esac
+          gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v$VERSION" | jq -e --arg sha "$GITHUB_SHA" '.object.type == "commit" and .object.sha == $sha'
           gh release create "v$VERSION" --verify-tag --repo "$GITHUB_REPOSITORY" --title "SVGA-Next $VERSION" --notes "Maven Central publication verified. Exact source: $GITHUB_SHA. APK checksums attached." assets/*

@@ -1,0 +1,82 @@
+name: Recover verified v0.1.5 GitHub Release
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/recover-v0.1.5-release.yml']
+  workflow_dispatch:
+permissions:
+  actions: read
+  contents: write
+concurrency:
+  group: recover-svga-v0.1.5-github-release
+  cancel-in-progress: false
+jobs:
+  recover:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: 0.1.5
+      RELEASE_SHA: 7a4a3507675ff7b53a581ff70fed1273678ecf7e
+      PUBLISH_RUN: "51724124302"
+    steps:
+      - name: Verify exact successful Central publishing job
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$PUBLISH_RUN" |
+            jq -e --arg sha "$RELEASE_SHA" '.head_sha == $sha'
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$PUBLISH_RUN/jobs" |
+            jq -e '.jobs | any(.name == "publish" and .conclusion == "success" and (.steps | any(.name == "Verify Maven Central bytes match staged artifacts" and .conclusion == "success")))'
+          mkdir central
+          for module in core player runtime compat; do
+            suffix=aar
+            if [[ "$module" == core ]]; then suffix=jar; fi
+            curl --fail --silent --show-error --retry 3 --max-time 60 "https://repo.maven.apache.org/maven2/io/github/rendonglugit/svga-$module/$VERSION/svga-$module-$VERSION.$suffix" -o "central/$module.$suffix"
+          done
+          (cd central && sha256sum -c <<'SUMS'
+          90383612fd5961dcefc711358d0beedea7fb88647b8f1ecd9fe9a8c277f3b2c6  core.jar
+          40af65033a9db773ce842387d969ca997b60a738b16d5d914ddbf1ea35a13c77  player.aar
+          bdd9cd3214cc0f22de790cf11512bd7cd3e6d7e71975279ac8288210e043497f  runtime.aar
+          7c7e4276ae1dd91c6ae6698a9b921b625f9bb41aad4976b527e5b2ad3fdab3cc  compat.aar
+          SUMS
+          )
+      - uses: actions/download-artifact@v5
+        with:
+          name: versioned-release-demo
+          path: release-demo
+          github-token: ${{ github.token }}
+          run-id: 51724124302
+      - name: Verify APK digests and create missing tag and Release
+        run: |
+          set -euo pipefail
+          mkdir assets
+          mapfile -t files < <(find release-demo -type f -name '*.apk' | sort)
+          test "${#files[@]}" -eq 2
+          for file in "${files[@]}"; do cp "$file" "assets/$(basename "$file")"; done
+          (cd assets && sha256sum -c <<'SUMS'
+          91da8cb46dd1210e3ae21e522b29ac13a8855f1da9c1477156044e59435da083  sample-benchmark.apk
+          d6d1507502e80b85fa488fba9b9c9f53cedb9bc8e6dfb107f47d5366c711f67f  sample-debug.apk
+          SUMS
+          sha256sum *.apk > SHA256SUMS)
+          # gh api may emit a JSON error body on a missing ref. Inspect HTTP
+          # status, not whether stdout was empty, before attempting creation.
+          tag_code=$(curl -sS -o tag.json -w '%{http_code}' -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' "https://api.github.com/repos/$GITHUB_REPOSITORY/git/ref/tags/v$VERSION")
+          case "$tag_code" in
+            200) jq -e --arg sha "$RELEASE_SHA" '.object.type == "commit" and .object.sha == $sha' tag.json ;;
+            404) gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" -f "ref=refs/tags/v$VERSION" -f "sha=$RELEASE_SHA" ;;
+            *) echo "Unexpected tag lookup HTTP $tag_code" >&2; exit 1 ;;
+          esac
+          gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v$VERSION" | jq -e --arg sha "$RELEASE_SHA" '.object.type == "commit" and .object.sha == $sha'
+          release_code=$(curl -sS -o release.json -w '%{http_code}' -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' "https://api.github.com/repos/$GITHUB_REPOSITORY/releases/tags/v$VERSION")
+          case "$release_code" in
+            404)
+              gh release create "v$VERSION" --verify-tag --repo "$GITHUB_REPOSITORY" --title "SVGA-Next $VERSION" --notes "Maven Central publication verified: all four modules. Exact source: $RELEASE_SHA. 220 JVM and API 23/35 emulator tests passed. Physical device results are from the equivalent pre-release snapshot; see the repository stability report. APK checksums attached." assets/*
+              ;;
+            200)
+              # Do not overwrite, retarget or delete an existing Release.
+              mkdir existing
+              gh release download "v$VERSION" --repo "$GITHUB_REPOSITORY" --dir existing --pattern '*.apk' --pattern SHA256SUMS
+              for file in assets/*; do cmp "$file" "existing/$(basename "$file")"; done
+              ;;
+            *) echo "Unexpected release lookup HTTP $release_code" >&2; exit 1 ;;
+          esac
+          gh release view "v$VERSION" --repo "$GITHUB_REPOSITORY" --json tagName,url,assets
