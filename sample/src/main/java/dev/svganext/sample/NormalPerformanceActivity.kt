@@ -241,6 +241,7 @@ class NormalPerformanceActivity : Activity() {
             officialPlayer = player
             container.addView(player, FrameLayout.LayoutParams(w, h, Gravity.CENTER))
 
+            dev.svganext.sample.performance.OfficialDemoAudio.ensureMuted()
             val parser = OfficialParser(this)
             parser.setFrameSize(w, h)
             val cb = object : OfficialParser.ParseCompletion {

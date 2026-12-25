@@ -244,6 +244,7 @@ class FullscreenPerformanceActivity : Activity() {
             officialPlayer = player
             root.addView(player, 0, FrameLayout.LayoutParams(-1, -1))
 
+            dev.svganext.sample.performance.OfficialDemoAudio.ensureMuted()
             val parser = OfficialParser(this)
             parser.setFrameSize(w, h)
             val callback = object : OfficialParser.ParseCompletion {

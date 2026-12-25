@@ -236,9 +236,22 @@ class BenchmarkRunner internal constructor(
         playback = playbacks.firstOrNull()
         extraPlaybacks = playbacks.drop(1)
 
-        // Exclude initial attach/layout/class initialization from the playback window.
+        // On a narrow display the preview can be entirely below the controls.
+        // Bring the actual preview into the viewport *after* layout and before
+        // measuring. Do this for every arm because progress text can reflow.
         handler.postDelayed({
-            if (!active.get()) return@postDelayed
+            if (!active.get() || recorder !== draws) return@postDelayed
+            if (config.scenario != BenchmarkScenario.FULLSCREEN) {
+                preview.requestRectangleOnScreen(android.graphics.Rect(0, 0, preview.width, preview.height), true)
+            }
+        }, 100)
+        // Exclude initial attach/layout, scroll and class initialization.
+        handler.postDelayed({
+            if (!active.get() || recorder !== draws) return@postDelayed
+            if (playbacks.any { !it.view.getGlobalVisibleRect(android.graphics.Rect()) }) {
+                fail(IllegalStateException(SampleI18n.t("测试视窗不可见，请保持预览在前台重试", "Benchmark preview is not visible; keep the preview on screen and retry")))
+                return@postDelayed
+            }
             draws.begin(playbacks.map { it.view.width to it.view.height })
             var previous = 0L
             val callback = object : Choreographer.FrameCallback {
@@ -259,7 +272,7 @@ class BenchmarkRunner internal constructor(
                 if (result.draws == 0) fail(IllegalStateException(SampleI18n.t("${engine.label} 未产生可见绘制，结果不可用于比较", "${engine.label} produced no visible draws; result cannot be compared")))
                 else done(result)
             }, config.playbackMillis)
-        }, 250)
+        }, 350)
     }
 
     private fun snapshot(done: (MemorySnapshot) -> Unit) {

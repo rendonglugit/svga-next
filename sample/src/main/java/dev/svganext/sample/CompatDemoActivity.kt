@@ -13,6 +13,8 @@ import com.opensource.svgaplayer.SVGAImageView
 import com.opensource.svgaplayer.SVGAParser
 import com.opensource.svgaplayer.SVGAVideoEntity
 import com.opensource.svgaplayer.SVGADynamicEntity
+import com.opensource.svgaplayer.SVGAActivitiesCache
+import com.opensource.svgaplayer.SVGACache
 
 /**
  * Demonstrates 100% zero-code-change compatibility with com.opensource.svgaplayer.
@@ -28,6 +30,7 @@ class CompatDemoActivity : Activity() {
     private lateinit var secondView: SVGAImageView
     private lateinit var statusText: TextView
     private var currentEntity: SVGAVideoEntity? = null
+    private var currentAsset: String? = null
     private var loadGeneration = 0L
     private val entityActions = mutableListOf<Button>()
 
@@ -213,18 +216,27 @@ class CompatDemoActivity : Activity() {
             )
         }
 
-        action(SampleI18n.t("停止全部 View 并真正释放", "Stop All Views & Release")) {
+        action(SampleI18n.t("停止全部 View 并移除当前缓存", "Stop All Views & Evict Current Cache")) {
             firstView.stopAnimation()
             firstView.setVideoItem(null)
             secondView.stopAnimation()
             secondView.setVideoItem(null)
             val entity = currentEntity
+            // Cache ownership is independent of both Views. Evict this source
+            // only (including sampled variants), not the whole shared cache.
+            currentAsset?.let { SVGAActivitiesCache.instance.remove(SVGACache.buildCacheKey("assets://$it")) }
             entity?.clear()
             val released = entity?.isReleased ?: false
-            statusText.text = SampleI18n.t(
-                "状态：全部 View 已解绑，再次调用 clear()\n已真正释放底层资源 (isReleased=$released)",
-                "Status: All Views unbound; clear() released resources (isReleased=$released)"
+            previewImageView.setImageDrawable(null)
+            previewImageView.visibility = android.view.View.GONE
+            statusText.text = if (released) SampleI18n.t(
+                "状态：全部 View 已解绑，当前缓存已移除，资源已释放 (isReleased=true)",
+                "Status: All Views unbound; current cache evicted; resources released (isReleased=true)"
+            ) else SampleI18n.t(
+                "状态：全部 View 已解绑，当前缓存已移除；仍有其他所有者 (isReleased=false)",
+                "Status: All Views unbound; current cache evicted; another owner remains (isReleased=false)"
             )
+            currentAsset = null
             currentEntity = null
             entityActions.forEach { it.isEnabled = false }
             Toast.makeText(this, SampleI18n.t("释放操作完成", "Release operation complete"), Toast.LENGTH_SHORT).show()
@@ -245,6 +257,7 @@ class CompatDemoActivity : Activity() {
             override fun onComplete(videoItem: SVGAVideoEntity) {
                 if (generation != loadGeneration || isDestroyed) { videoItem.clear(); return }
                 currentEntity = videoItem
+                currentAsset = assetName
                 entityActions.forEach { it.isEnabled = true }
                 firstView.setVideoItem(videoItem)
                 firstView.startAnimation()
@@ -271,6 +284,7 @@ class CompatDemoActivity : Activity() {
             override fun onComplete(videoItem: SVGAVideoEntity) {
                 if (generation != loadGeneration || isDestroyed) { videoItem.clear(); return }
                 currentEntity = videoItem
+                currentAsset = assetName
                 entityActions.forEach { it.isEnabled = true }
 
                 val avatar1 = createAvatar(SampleI18n.t("红", "A"), Color.rgb(255, 105, 180), dp(70))

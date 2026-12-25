@@ -68,3 +68,18 @@ The next emulator pass adds real Demo journeys, without substituting emulator re
 - Three-engine local benchmark and fresh JSON report, same ORIGINAL repeat-decode policy, all engines complete.
 
 The emulator harness requires all ten named cases (three original stability tests and seven Demo journeys) exactly once, with no failed, errored or skipped test. Timing, audio output, vendor GPU behaviour, long-duration memory health and device visual equivalence remain unverified. The formal physical release gate and the 0.1.4 Maven marker are unchanged.
+
+### First expanded run: three actionable findings (09:40 UTC+08)
+
+[Android verification 51701657921](https://github.com/rendonglugit/svga-next/actions/runs/51701657921) passed on `be0fe15` (artifact 17814453874: 209 JVM/Robolectric cases, zero failures/ignored; audit 174). The [expanded emulator run 51701657954](https://github.com/rendonglugit/svga-next/actions/runs/51701657954) was **not** accepted. Original artifact digests matched the GitHub metadata:
+
+- API 23 (17814808820): 8/10 passed. The three-engine benchmark reported no visible draws for all engines; the compatibility release action reported `isReleased=false`. All three original stability tests passed. The actual mixed-list test completed successfully.
+- API 35 (17815651526): 5/7 executed passed; the compat release failed and an actual main-thread `ConcurrentModificationException` occurred in the frozen upstream SoundManager's global volume callback iteration during the official list arm. The instrumentation process ended before the three original smoke cases; they are not counted as passed. The automated benchmark did complete successfully on this image.
+
+Corrections under test:
+
+1. The actual Compat demo now removes the cache owner for the currently displayed source only, in addition to releasing both View owners. It reports remaining ownership truthfully, clears the extracted-frame preview, and checks the actual entity's released state and fresh entity on reload in the release journey.
+2. Benchmark playback brings the actual preview into the viewport after layout and before each sampling window; the window is still rejected for missing visible draws or invisible playback Views. This targets the small-display API 23 failure rather than fabricating draw measurements.
+3. The Demo initializes and mutes the frozen upstream shared audio manager **once before the first upstream parse**, not during each in-flight load, and no longer clears the global callback map on engine close while async parsing may still be active. Closing each entity still unloads its audio samples. The upstream comparison source is untouched; this removes the harness-induced iteration race, not a claim to repair all upstream internals. Both original 30-second list tests and three-engine benchmark are still required on both Android APIs.
+
+Rerun pending. Neither emulator can certify physical audio output, GPU timing or real-device long-duration behavior.

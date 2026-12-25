@@ -353,6 +353,7 @@ class PerformanceActivity : Activity() {
             }
             activePreviewPlayer = player
             preview.addView(player, FrameLayout.LayoutParams(w, h, Gravity.CENTER))
+            dev.svganext.sample.performance.OfficialDemoAudio.ensureMuted()
             val parser = dev.svganext.upstream.SVGAParser(this)
             val parseW = if (w > 0) w else dm.widthPixels
             val parseH = if (h > 0) h else dp(320)

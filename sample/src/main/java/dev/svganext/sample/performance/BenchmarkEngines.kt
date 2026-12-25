@@ -134,8 +134,7 @@ class OfficialBenchmarkEngine(private val context: Context, private val cacheRep
     private var repeatRequests = 0L
     private var repeatHits = 0L
     init {
-        dev.svganext.upstream.SVGASoundManager.init()
-        dev.svganext.upstream.SVGASoundManager.setVolume(0f)
+        OfficialDemoAudio.ensureMuted()
         dev.svganext.upstream.SVGACache.onCreate(context)
     }
 
@@ -143,8 +142,6 @@ class OfficialBenchmarkEngine(private val context: Context, private val cacheRep
         load(config, sampleSize = true, callback)
 
     private fun load(config: BenchmarkConfig, sampleSize: Boolean, callback: (Result<LoadedBenchmarkAnimation>) -> Unit): CancelHandle {
-        dev.svganext.upstream.SVGASoundManager.init()
-        dev.svganext.upstream.SVGASoundManager.setVolume(0f)
         val first = AtomicReference<OfficialVideo?>()
         val parser = OfficialParser(context)
         if (sampleSize) parser.setFrameSize(config.width, config.height)
@@ -206,7 +203,8 @@ class OfficialBenchmarkEngine(private val context: Context, private val cacheRep
         if (closed) return
         closed = true
         cache.close()
-        dev.svganext.upstream.SVGASoundManager.release()
+        // Upstream release() only clears its process-global callback map.
+        // Pending parses may still need their callbacks; per-entity clear unloads samples.
     }
 
     private class CachedOfficialAnimation(private val lease: ResourceLease<LoadedBenchmarkAnimation>) : LoadedBenchmarkAnimation {

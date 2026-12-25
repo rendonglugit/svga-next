@@ -193,16 +193,31 @@ class DemoJourneyTest {
     @Test fun compatSafeClearAndFrameExtraction() {
         ActivityScenario.launch(CompatDemoActivity::class.java).use { scenario ->
             awaitText(scenario, "Both views share one SVGAVideoEntity")
+            lateinit var entity: dev.svganext.player.SVGAVideoEntity
+            scenario.onActivity { a ->
+                val drawables = views(a).filterIsInstance<android.widget.ImageView>()
+                    .mapNotNull { it.drawable as? SVGADrawable }.toList()
+                assertEquals(2, drawables.size)
+                assertSame(drawables[0].videoItem, drawables[1].videoItem)
+                entity = drawables[0].videoItem
+            }
             click(scenario, "📸 Extract Single Frame to ImageView (drawFrame)")
             awaitText(scenario, "Rendered frame #10 offscreen")
             click(scenario, "⚠️ Simulate Legacy videoItem.clear()")
             awaitText(scenario, "Protected by SafeClear (boundToView=true)")
             click(scenario, "Stop & Unbind First View")
             awaitText(scenario, "View 2 still active (boundToView=true)")
-            click(scenario, "Stop All Views & Release")
-            awaitText(scenario, "clear() released resources (isReleased=true)")
+            click(scenario, "Stop All Views & Evict Current Cache")
+            awaitText(scenario, "current cache evicted; resources released (isReleased=true)")
+            assertTrue(entity.isReleased)
             click(scenario, "Load & Play Heartbeat (heartbeat.svga)")
             awaitText(scenario, "Both views share one SVGAVideoEntity")
+            scenario.onActivity { a ->
+                val drawable = views(a).filterIsInstance<android.widget.ImageView>()
+                    .mapNotNull { it.drawable as? SVGADrawable }.first()
+                assertNotSame(entity, drawable.videoItem)
+                assertFalse(drawable.videoItem.isReleased)
+            }
         }
     }
 
@@ -264,7 +279,10 @@ class DemoJourneyTest {
             .putExtra("benchmark_auto", true).putExtra("benchmark_samples", 3)
             .putExtra("benchmark_asset", "heartbeat.svga").putExtra("benchmark_scenario", "NORMAL")
         ActivityScenario.launch<PerformanceActivity>(intent).use { s ->
-            awaitText(s, "Benchmark complete ·", 180_000)
+            await(s, "Fresh benchmark terminal result", 180_000) {
+                has(it, "Benchmark complete ·") || has(it, "Benchmark finished (with failures)") || has(it, "Incomplete:")
+            }
+            s.onActivity { a -> assertTrue("Benchmark failed: ${texts(a)}", has(a, "Benchmark complete ·")) }
             assertTrue(file.isFile)
             val data = JSONObject(file.readText())
             assertEquals("ORIGINAL", data.getString("repeat_decode_policy"))

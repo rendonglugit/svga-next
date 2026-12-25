@@ -188,6 +188,7 @@ class DownsamplePerformanceActivity : Activity() {
         val oPlayer = OfficialView(this).apply { scaleType = ImageView.ScaleType.FIT_CENTER; loops = 0 }
         officialPlayer = oPlayer
         officialContainer.addView(oPlayer, FrameLayout.LayoutParams(-1, -1))
+        dev.svganext.sample.performance.OfficialDemoAudio.ensureMuted()
         val oParser = OfficialParser(this)
         oParser.decodeFromAssets(assetName, object : OfficialParser.ParseCompletion {
             override fun onComplete(videoItem: OfficialVideo) {
