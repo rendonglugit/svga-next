@@ -12,7 +12,7 @@
 | Physical devices | At least two distinct physical models, one API 21–30 and one API 31+. Run the same instrumented tests plus the matrix below on actual candidate bytes. Unmeasured != passed. |
 | Distribution | Verify Central publication and compare the four primary staged artifact bytes against Maven Central. Only then create the immutable Git tag and GitHub Release with source-matched APKs and SHA-256 checksums. |
 
-The GitHub release workflow checks the candidate fingerprint, checksums of tracked physical-device evidence and the instrumented test XML, then runs both emulator jobs and all JVM tests before upload. Each emulator job verifies the actual SDK API and parses the XML to require all three expected DeviceStabilityTest cases exactly once, no failures/errors/skips, and nonempty results; it archives the observed API, APK SHA-256 digests and tested-source fingerprint. It does not manufacture a physical-device record; the JSON plus original evidence is an explicit evidence attestation, not automatic proof that manual observations or physical hardware claims occurred. The release marker stays at the last published version in the meantime.
+The GitHub release workflow checks the candidate fingerprint, checksums of tracked physical-device evidence and the instrumented test XML, then runs both emulator jobs and all JVM tests before upload. Each emulator job verifies the actual SDK API and parses the XML to require all ten expected cases (three DeviceStabilityTest cases plus seven DemoJourneyTest cases) exactly once, no failures/errors/skips, and nonempty results; it archives the observed API, APK SHA-256 digests and tested-source fingerprint. It does not manufacture a physical-device record; the JSON plus original evidence is an explicit evidence attestation, not automatic proof that manual observations or physical hardware claims occurred. The release marker stays at the last published version in the meantime.
 
 ## Physical device matrix (both devices)
 
@@ -32,7 +32,7 @@ The GitHub release workflow checks the candidate fingerprint, checksums of track
 # Record exact app/test artifacts used on the authorized dedicated devices.
 sha256sum sample/build/outputs/apk/debug/*.apk sample/build/outputs/apk/androidTest/debug/*.apk
 ANDROID_SERIAL=TEST_DEVICE ./gradlew :sample:connectedDebugAndroidTest
-python3 tools/device_smoke_report.py sample/build/outputs/androidTest-results/connected
+python3 tools/device_smoke_report.py --require-demo sample/build/outputs/androidTest-results/connected
 # After all source is committed/staged, fingerprint the exact candidate:
 python3 tools/release_gate.py --fingerprint
 ```

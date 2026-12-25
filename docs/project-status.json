@@ -2,9 +2,9 @@
   "publishedVersion": "0.1.4",
   "publishedCommit": "df3912091b4a14f7947f70d1d7b5cfe2c41d3ff7",
   "publishedRun": 51612214048,
-  "validatedSourceCommit": "afee58bacbf7685d44213dd196013a2be9795658",
-  "validatedSourceRun": 51707771611,
-  "validatedTests": 212,
+  "validatedSourceCommit": "db22a12d830ed66164e6c56938d8fc6e3c837f5f",
+  "validatedSourceRun": 51711509020,
+  "validatedTests": 220,
   "validatedSourceFiles": 177,
   "historicalDeviceBenchmarkVersion": "0.1.3",
   "features": [
