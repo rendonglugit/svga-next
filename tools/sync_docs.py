@@ -35,7 +35,7 @@ def version_md(zh):
 
 | 状态 | 版本与边界 |
 |---|---|
-| Maven Central | `{published}`，已发布 P0 + 已有能力；[发布 Workflow](https://github.com/rendonglugit/svga-next/actions/runs/{data['publishedRun']}) |
+| Maven Central | `{published}`，已发布能力见下表；[发布 Workflow](https://github.com/rendonglugit/svga-next/actions/runs/{data['publishedRun']}) |
 | 本工程 main / Demo | `{source}`，P1/P2、稳定性修复与双语 Demo；{("已发布" if source == published else "发布候选，尚未发布到 Central")} |
 | 已验收源码基线 | `{data['validatedSourceCommit'][:7]}`，{data['validatedTests']} 项测试全绿、{data['validatedSourceFiles']} 个源码文件审计；[Android CI / APK](https://github.com/rendonglugit/svga-next/actions/runs/{data['validatedSourceRun']}) |
 | 真实设备数据 | {physical_zh} [证据]({physical_path}) |'''
@@ -43,7 +43,7 @@ def version_md(zh):
 
 | Status | Version and scope |
 |---|---|
-| Maven Central | `{published}`, published P0 and existing capabilities; [release workflow](https://github.com/rendonglugit/svga-next/actions/runs/{data['publishedRun']}) |
+| Maven Central | `{published}`, published capabilities shown below; [release workflow](https://github.com/rendonglugit/svga-next/actions/runs/{data['publishedRun']}) |
 | Main / Demo | `{source}`, P1/P2, stability fixes and bilingual sample; {("published" if source == published else "release candidate, not published on Central")} |
 | Validated source baseline | `{data['validatedSourceCommit'][:7]}`: {data['validatedTests']} passing tests / {data['validatedSourceFiles']} audited source files; [Android CI / APK](https://github.com/rendonglugit/svga-next/actions/runs/{data['validatedSourceRun']}) |
 | Real-device evidence | {physical_en} [Evidence]({physical_path}) |'''
@@ -75,7 +75,7 @@ def demos_html():
     return '      <div class="grid-3">\n'+"\n".join(cards)+"\n      </div>"
 def version_html():
     return f'''    <div class="release-strip">
-      <div><span class="status-tag">Maven Central</span> <strong>{esc(published)}</strong><p>{bi("Published P0 and prior capabilities.","正式发布 P0 与已有能力。")}</p></div>
+      <div><span class="status-tag">Maven Central</span> <strong>{esc(published)}</strong><p>{bi("Published runtime and compatibility modules.","正式发布运行时与兼容模块。")}</p></div>
       <div><span class="status-tag">main / Demo</span> <strong>{esc(source)}</strong><p>{bi("Published source." if source == published else "Release candidate; not published on Central.", "已发布源码。" if source == published else "发布候选，尚未发布至 Central。")}</p></div>
       <div><span class="status-tag">{bi("Verified baseline","验收基线")}</span> <strong>{esc(data["validatedSourceCommit"][:7])}</strong><p>{bi(str(data["validatedTests"])+" tests passed; "+str(data["validatedSourceFiles"])+" audited files.",str(data["validatedTests"])+" 项测试通过；"+str(data["validatedSourceFiles"])+" 个文件审计。")} <a href="https://github.com/rendonglugit/svga-next/actions/runs/{data['validatedSourceRun']}">{bi("Build artifacts","构建产物")}</a></p></div>
     </div>
@@ -101,7 +101,7 @@ f=ROOT/"docs/DEMO.md";updates[f]=replace_block(f.read_text(),"DEMOS",demos_md(Fa
 f=ROOT/"docs/index.html";t=f.read_text()
 for name,body in [("STATUS",version_html()),("FEATURES",features_html()),("DEMOS",demos_html())]: t=replace_block(t,name,body)
 source_tab = f"""      <div class="tab-panel" id="tab-source">
-        <p>{bi("Build current source locally; not a Maven Central artifact.", "本地构建 main；不是 Maven Central 发布版本。")}</p>
+        <p>{bi("Optional local source build; prefer Maven Central for normal integration." if source == published else "Build current source locally; not a Maven Central artifact.", "可选本地源码构建，正常接入优先 Maven Central。" if source == published else "本地构建 main；不是 Maven Central 发布版本。")}</p>
         <div class="code-wrap">
           <button class="copy-btn" type="button" data-copy="code-source">Copy</button>
           <pre id="code-source">{esc(f'''# Build and install local Maven coordinates
@@ -110,7 +110,7 @@ source_tab = f"""      <div class="tab-panel" id="tab-source">
 // Consuming app: add mavenLocal() before mavenCentral()
 implementation("io.github.rendonglugit:svga-runtime:{source}")
 
-// Source-only APIs: opt-in preparation and visibility; do not use with {published}
+// {"Optional APIs available in Maven Central "+published if source == published else "Source-only APIs: opt-in preparation and visibility; do not use with "+published}
 val pending = loader.prefetch(request)
 view.viewportVisible = isRowVisible
 val snapshot = loader.diagnostics()

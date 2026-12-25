@@ -15,11 +15,11 @@ This is a draft for the maintainer to submit, not a submission or a claim of acc
 ## Before submitting
 
 - [x] Public repository with upstream attribution and license, English quickstart, reproducible source/benchmark instructions.
-- [x] Maven Central 0.1.4 actually available; P1/P2 and the latest Demo are a separate unpublished 0.1.5 candidate.
+- [x] Maven Central 0.1.5 verified; P1/P2 and stability improvements are included.
 - [x] Pre-release physical device tests on API 29, 35 and 37, with [raw Pixel 8 data](release-evidence/2026-12-25/pixel8-api37-benchmark.json) and [reports](STABILITY-2026-12-25.md).
-- [ ] Capture an English Demo screenshot/video, repeat the final versioned candidate and reverse-order complex-asset controls.
+- [ ] Capture an English Demo screenshot/video and later gather final-version physical / reverse-order complex-asset controls.
 - [ ] Confirm business asset and matte/dynamic pixel parity, audio cues, and true frame pacing (Perfetto FrameTimeline / FrameTimingMetric) before quoting fresh performance results. Report sample size, release build, device, SHA, P95/P99, and peak/stabilized memory separately.
-- [ ] When ready, release a tested non-SNAPSHOT version containing the new APIs, then update documentation and sample binary/link. Do not market unreleased APIs as present in 0.1.4.
+- [x] 0.1.5 published, final JVM and emulator tests passed, 0.1.5-only physical snapshot exception documented. GitHub release tag/attachments pending authorization; use the verified CI build in the interim.
 - [ ] Submit the repository or a technical write-up via Android Weekly's link suggestion form. Do not claim “zero OOMs”, “GPU faster than official”, or “fully drop-in for every asset”; describe the pre-release Pixel 8 0.068 ms Next vs 0.028 ms official+cache vs 680.93 ms uncached official repeat median, with the original same-asset test conditions; this measures reuse, not rendering speed.
 
 Read [English demo guide](DEMO.md), [architecture](ARCHITECTURE.md), and [P1/P2 boundaries](P1-P2.md).

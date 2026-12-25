@@ -61,7 +61,7 @@ View detach、临时 detach 或不可见时立即取消未交付请求；已显�
 
 兼容层内部实体缓存与合并请求按来源及实际请求采样宽高隔离，默认原图仍可用原 legacy key；公开 get/acquire 优先返回原图，缺少原图时回退最近访问的采样版本；remove 清理该来源全部采样版本。磁盘键不按采样拆分，仍共享同一原始文件。
 
-## main: P1/P2（未发布）
+## P1/P2（Maven 0.1.5）
 
 每个 Drawer 按源 sprite 列表准备 O(sprite count) 元数据和可见 scratch slots；按帧更新可见性，不复制整个帧计划。matte slot 复用，向量 clip/scale/dash 复用精确参数；不改变全尺寸遮罩 compositing。前台 load 保持合并和租约契约，可选 memory prefetch 每 loader 限 16 个不同 queued flight、空闲时一次启动一个；前台可抢先启动 exact queued key，不抢占已经开始的解码。宿主显式 viewportVisible 控制 offscreen 所有权；本地 diagnostics 只计数和准备回调时间，不能当作实际首帧。见 [P1/P2](P1-P2.md)。
 

@@ -9,13 +9,13 @@
 </p>
 
 <!-- SYNC:STATUS:BEGIN -->
-[![Maven Central 0.1.4](https://img.shields.io/badge/Maven%20Central-0.1.4-blue.svg)](https://central.sonatype.com/artifact/io.github.rendonglugit/svga-compat/0.1.4) ![main 0.1.5](https://img.shields.io/badge/main-0.1.5-teal.svg) ![Apache 2.0](https://img.shields.io/badge/license-Apache--2.0-green.svg) ![Android API 21+](https://img.shields.io/badge/Android-API%2021%2B-green.svg) ![Kotlin 2.1.0](https://img.shields.io/badge/Kotlin-2.1.0-purple.svg)
+[![Maven Central 0.1.5](https://img.shields.io/badge/Maven%20Central-0.1.5-blue.svg)](https://central.sonatype.com/artifact/io.github.rendonglugit/svga-compat/0.1.5) ![main 0.1.5](https://img.shields.io/badge/main-0.1.5-teal.svg) ![Apache 2.0](https://img.shields.io/badge/license-Apache--2.0-green.svg) ![Android API 21+](https://img.shields.io/badge/Android-API%2021%2B-green.svg) ![Kotlin 2.1.0](https://img.shields.io/badge/Kotlin-2.1.0-purple.svg)
 
 | Status | Version and scope |
 |---|---|
-| Maven Central | `0.1.4`, published P0 and existing capabilities; [release workflow](https://github.com/rendonglugit/svga-next/actions/runs/51612214048) |
-| Main / Demo | `0.1.5`, P1/P2, stability fixes and bilingual sample; release candidate, not published on Central |
-| Validated source baseline | `db22a12`: 220 passing tests / 177 audited source files; [Android CI / APK](https://github.com/rendonglugit/svga-next/actions/runs/51711509020) |
+| Maven Central | `0.1.5`, published capabilities shown below; [release workflow](https://github.com/rendonglugit/svga-next/actions/runs/51724124302) |
+| Main / Demo | `0.1.5`, P1/P2, stability fixes and bilingual sample; published |
+| Validated source baseline | `7a4a350`: 220 passing tests / 177 audited source files; [Android CI / APK](https://github.com/rendonglugit/svga-next/actions/runs/51724124212) |
 | Real-device evidence | Pixel 8/API 37 and Redmi 9C/API 29: 10/10 each; vivo/API 35: six targeted tests. Snapshot evidence, not final APK; see the 0.1.5-only maintainer exception. [Evidence](docs/STABILITY-2026-12-25.md) |
 <!-- SYNC:STATUS:END -->
 
@@ -24,7 +24,7 @@
 ---
 
 > Release 0.1.4 includes P0 reliability hardening and optional SMALL/MEDIUM decode tiers. Available on [Maven Central](https://central.sonatype.com/artifact/io.github.rendonglugit/svga-compat/0.1.4). The historical 0.1.3 benchmark results are unchanged. See [P0 validation and limits](docs/P0-RELIABILITY.md).
-> **Main (0.1.5 candidate, not published) is ahead of Maven 0.1.4:** P1 renderer scratch reuse, P2 opt-in foreground/speculative scheduling and local diagnostics, and the redesigned sample workbench are [unreleased source changes](docs/P1-P2.md). New pre-release device evidence is linked below; the final versioned APK is not physically retested under the [0.1.5-only exception](docs/release-evidence/2026-12-25/0.1.5-maintainer-review.md).
+> **0.1.5 is on Maven Central:** P1 renderer scratch reuse, P2 foreground-first scheduling, viewport diagnostics, and audio/cache stability improvements. [0.1.5-specific physical acceptance exception](docs/release-evidence/2026-12-25/0.1.5-maintainer-review.md) retains original snapshot evidence; final CI and dual emulators passed. GitHub Release attachments are pending repository tag-creation permission.
 
 **SVGA-Next** is an independently maintained, modern Android SVGA playback and resource management library. Its rendering engine is refactored from the Apache-2.0 official `SVGAPlayer-Android` (`662d0dc`), while the resource management layer is built from scratch with explicit reference-counted ownership (`ResourceLease`), byte-sized LRU caching (`ByteSizedCache`), in-flight request coalescing, and lifecycle-aware view binding (`ManagedSvgaImageView`).
 
@@ -34,7 +34,7 @@ It uses an independent `dev.svganext.*` namespace so it can run side-by-side wit
 
 Built for repeated, concurrent SVGA assets in chat rooms, live gifts and RecyclerView. Coalesce duplicate preparation, retain decoded resources while any view owns a lease, enforce byte budgets and cancel recycled rows. The goal is predictable resource ownership rather than a claim that every frame renders faster.
 
-- **Try it:** [Maven quick start](#quick-start) (published 0.1.4) · [Demo and verification guide](docs/DEMO.md) · [Latest tested source build](https://github.com/rendonglugit/svga-next/actions/runs/51711509020) (CI artifact, sign-in required).
+- **Try it:** [Maven quick start](#quick-start) (published 0.1.5) · [Demo and verification guide](docs/DEMO.md) · [0.1.5 Demo build](https://github.com/rendonglugit/svga-next/actions/runs/51724124302/artifacts/17825273876) (CI artifact; sign-in required).
 - **Evidence:** [Three-device pre-release acceptance](docs/STABILITY-2026-12-25.md) · [Pixel 8 raw benchmark](docs/release-evidence/2026-12-25/pixel8-api37-benchmark.json).
 
 ### Recent pre-release measurements (db22a12, 0.1.5-SNAPSHOT)
@@ -55,15 +55,15 @@ Five repeat samples after one warmup, same verified bytes, 480×270, profileable
 <!-- SYNC:FEATURES:BEGIN -->
 | Capability | Availability | Evidence / boundary |
 |---|---|---|
-| Resource ownership and byte budgets | Maven 0.1.4 | ResourceLease, ByteSizedCache and lifecycle binding keep active client leases valid through cache eviction. Cache limits are estimates, not process memory caps. |
-| Coalescing and disk prefetch | Maven 0.1.4 | Same request key shares preparation; prefetchToDisk(URL) warms encoded bytes without bitmap or SoundPool sample allocation. |
-| Decode safety and sampling | Maven 0.1.4 | P0 canonical path containment, ZIP and decode admission limits, validated playback FILE publication and ORIGINAL / SMALL / MEDIUM opt-in sampling tiers. |
-| Canvas rendering and independent audio | Maven 0.1.4 | FloatArray(11) frame data, reusable full-size matte buffers, per-Drawable audio streams, forward cue crossing and static/off-screen audio suppression; not a new GPU renderer. |
-| Dynamic content and legacy migration | Maven 0.1.4 | Latest-request image replacement, inverse-transformed rectangular hit regions and legacy import/XML-preserving svga-compat; validate actual assets and API behavior. |
-| P1 renderer scratch reuse | main source | Reusable sprite/matte slots; guarded custom draw clear/rebind and nested draw; fully published per-shape/clip Paths. Full matte bounds retained. |
-| P2 foreground-first memory prefetch | main source | Up to 16 distinct speculative keys per loader, exact-key foreground promotion/merging, no interruption of running decode; retirement outside loader lock. |
-| P2 viewport and local diagnostics | main source | Host-set viewportVisible, diagnostics counters and onFirstFrameDrawn CPU completion; not automatic viewport polling, GPU presentation or uploaded telemetry. |
-| Audio hot path and cache eviction safety | main source | Register shared streams on entry and unregister on last stream/stop; recheck queued URL cache hits under the keyed read lock, coalesce one genuine-miss fallback, and protect ZIP publication through its first decode. |
+| Resource ownership and byte budgets | Maven 0.1.5 | ResourceLease, ByteSizedCache and lifecycle binding keep active client leases valid through cache eviction. Cache limits are estimates, not process memory caps. |
+| Coalescing and disk prefetch | Maven 0.1.5 | Same request key shares preparation; prefetchToDisk(URL) warms encoded bytes without bitmap or SoundPool sample allocation. |
+| Decode safety and sampling | Maven 0.1.5 | P0 canonical path containment, ZIP and decode admission limits, validated playback FILE publication and ORIGINAL / SMALL / MEDIUM opt-in sampling tiers. |
+| Canvas rendering and independent audio | Maven 0.1.5 | FloatArray(11) frame data, reusable full-size matte buffers, per-Drawable audio streams, forward cue crossing and static/off-screen audio suppression; not a new GPU renderer. |
+| Dynamic content and legacy migration | Maven 0.1.5 | Latest-request image replacement, inverse-transformed rectangular hit regions and legacy import/XML-preserving svga-compat; validate actual assets and API behavior. |
+| P1 renderer scratch reuse | Maven 0.1.5 | Reusable sprite/matte slots; guarded custom draw clear/rebind and nested draw; fully published per-shape/clip Paths. Full matte bounds retained. |
+| P2 foreground-first memory prefetch | Maven 0.1.5 | Up to 16 distinct speculative keys per loader, exact-key foreground promotion/merging, no interruption of running decode; retirement outside loader lock. |
+| P2 viewport and local diagnostics | Maven 0.1.5 | Host-set viewportVisible, diagnostics counters and onFirstFrameDrawn CPU completion; not automatic viewport polling, GPU presentation or uploaded telemetry. |
+| Audio hot path and cache eviction safety | Maven 0.1.5 | Register shared streams on entry and unregister on last stream/stop; recheck queued URL cache hits under the keyed read lock, coalesce one genuine-miss fallback, and protect ZIP publication through its first decode. |
 <!-- SYNC:FEATURES:END -->
 
 **Audio lifecycle:** initialize the shared pool before preparing audio assets. Global `SVGASoundManager.release()` is a teardown operation, not a pause: stop/clear views and release their cache owners first, then re-prepare assets after reinitializing.
@@ -108,17 +108,17 @@ Further reading: [English demo guide](docs/DEMO.md) · [Architecture](docs/ARCHI
 ./gradlew :svga-core:publishToMavenLocal :svga-player:publishToMavenLocal :svga-runtime:publishToMavenLocal :svga-compat:publishToMavenLocal
 ```
 
-Use `mavenCentral()` for the published release. For a source build only, run the command above and use `mavenLocal()` with version `0.1.5` (local candidate); it does not overwrite 0.1.4. Choose your integration mode:
+Use `mavenCentral()` for the published 0.1.5 release. For development only, build from source using the command above and configure `mavenLocal()`. Choose your integration mode:
 
 ```kotlin
 // Option A (Recommended for new projects): Modern runtime with lease ownership & ManagedSvgaImageView
-implementation("io.github.rendonglugit:svga-runtime:0.1.4")
+implementation("io.github.rendonglugit:svga-runtime:0.1.5")
 
 // Option B (0-code-change migration): Drop-in replacement keeping com.opensource.svgaplayer.*
-implementation("io.github.rendonglugit:svga-compat:0.1.4")
+implementation("io.github.rendonglugit:svga-compat:0.1.5")
 ```
 
-For local source use after publishToMavenLocal, replace the selected module version with `0.1.5` (local candidate) (not a Central artifact).
+The P1/P2 APIs are included in Maven 0.1.5; no local build is required for ordinary integration.
 
 ### 2. Initialize Global `SvgaLoader` (Application)
 
@@ -203,7 +203,7 @@ val cancelPrefetch = SVGAParser(context).prefetchToDisk(java.net.URL(url)) { res
 }
 ```
 
-**Main-branch only:** see [P1/P2 API and limits](docs/P1-P2.md) for opt-in `loader.prefetch()`, `view.viewportVisible`, local `loader.diagnostics()`, and `view.onFirstFrameDrawn`. These APIs are not in Maven 0.1.4.
+**Since 0.1.5:** see [P1/P2 API and limits](docs/P1-P2.md) for opt-in `loader.prefetch()`, `view.viewportVisible`, local `loader.diagnostics()`, and `view.onFirstFrameDrawn`. These APIs are not in Maven 0.1.4.
 
 ### 5. Zero-Code-Change Migration (`svga-compat`)
 
@@ -214,7 +214,7 @@ Use dependency substitution in the consuming module, preserving Kotlin/Java impo
 configurations.configureEach {
     resolutionStrategy.dependencySubstitution {
         substitute(module("com.github.yyued:SVGAPlayer-Android"))
-            .using(module("io.github.rendonglugit:svga-compat:0.1.4"))
+            .using(module("io.github.rendonglugit:svga-compat:0.1.5"))
             .because("Upgrade to SVGA-Next high-performance runtime without code changes")
     }
 }

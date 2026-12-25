@@ -2,7 +2,7 @@
 
 **Decision recorded 12:21 UTC+08:** the maintainer explicitly chose to publish based on the genuine snapshot evidence and final automated gates, without repeating the final versioned physical-device matrix. See [the one-version exception and remaining partial checks](release-evidence/2026-12-25/0.1.5-maintainer-review.md). The instructions below describe the full physical retest for any later acceptance effort; they are not a claim it already happened.
 
-The three devices passed meaningful pre-release tests on `db22a12`. Their recorded source fingerprint is `aec6e120020797a11587e34e3db82e102f04adc90dad31560ecb681eb6b328bc`. The final candidate changes the project version and documentation generator; **do not relabel the old APK checksums, fingerprint or XML**. Published Maven remains 0.1.4 until the actual gate passes.
+The three devices passed meaningful pre-release tests on `db22a12`. Their recorded source fingerprint is `aec6e120020797a11587e34e3db82e102f04adc90dad31560ecb681eb6b328bc`. The final candidate changes the project version and documentation generator; **do not relabel the old APK checksums, fingerprint or XML**. Maven 0.1.5 has since been published under the documented maintainer exception. The instructions are preserved for future physical acceptance.
 
 On the physical-device testing computer, pull the current main candidate. Build once and use exactly the same debug app/test APK pair on the Redmi 9C (API 29) and Pixel 8 (API 37). Preserve the actual hashes, SDK, model, and original separate XML files.
 

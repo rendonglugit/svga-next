@@ -9,13 +9,13 @@
 </p>
 
 <!-- SYNC:STATUS:BEGIN -->
-[![Maven Central 0.1.4](https://img.shields.io/badge/Maven%20Central-0.1.4-blue.svg)](https://central.sonatype.com/artifact/io.github.rendonglugit/svga-compat/0.1.4) ![main 0.1.5](https://img.shields.io/badge/main-0.1.5-teal.svg) ![Apache 2.0](https://img.shields.io/badge/license-Apache--2.0-green.svg) ![Android API 21+](https://img.shields.io/badge/Android-API%2021%2B-green.svg) ![Kotlin 2.1.0](https://img.shields.io/badge/Kotlin-2.1.0-purple.svg)
+[![Maven Central 0.1.5](https://img.shields.io/badge/Maven%20Central-0.1.5-blue.svg)](https://central.sonatype.com/artifact/io.github.rendonglugit/svga-compat/0.1.5) ![main 0.1.5](https://img.shields.io/badge/main-0.1.5-teal.svg) ![Apache 2.0](https://img.shields.io/badge/license-Apache--2.0-green.svg) ![Android API 21+](https://img.shields.io/badge/Android-API%2021%2B-green.svg) ![Kotlin 2.1.0](https://img.shields.io/badge/Kotlin-2.1.0-purple.svg)
 
 | 状态 | 版本与边界 |
 |---|---|
-| Maven Central | `0.1.4`，已发布 P0 + 已有能力；[发布 Workflow](https://github.com/rendonglugit/svga-next/actions/runs/51612214048) |
-| 本工程 main / Demo | `0.1.5`，P1/P2、稳定性修复与双语 Demo；发布候选，尚未发布到 Central |
-| 已验收源码基线 | `db22a12`，220 项测试全绿、177 个源码文件审计；[Android CI / APK](https://github.com/rendonglugit/svga-next/actions/runs/51711509020) |
+| Maven Central | `0.1.5`，已发布能力见下表；[发布 Workflow](https://github.com/rendonglugit/svga-next/actions/runs/51724124302) |
+| 本工程 main / Demo | `0.1.5`，P1/P2、稳定性修复与双语 Demo；已发布 |
+| 已验收源码基线 | `7a4a350`，220 项测试全绿、177 个源码文件审计；[Android CI / APK](https://github.com/rendonglugit/svga-next/actions/runs/51724124212) |
 | 真实设备数据 | Pixel 8/API 37 与 Redmi 9C/API 29 各 10/10；vivo/API 35 六项定向用例。快照证据非最终 APK；见 0.1.5 单次例外。 [证据](docs/STABILITY-2026-12-25.md) |
 <!-- SYNC:STATUS:END -->
 
@@ -24,7 +24,7 @@
 ---
 
 > 0.1.4 包含 P0 稳定性修复与可选 SMALL/MEDIUM 采样档，已正式发布到 [Maven Central](https://central.sonatype.com/artifact/io.github.rendonglugit/svga-compat/0.1.4)。原始 0.1.3 基准记录保持不变。详见 [P0 修复及验收边界](docs/P0-RELIABILITY.md)。
-> **main（0.1.5 发布候选，未发布）领先于 Maven 0.1.4：** P1 渲染热点复用、P2 可选前台优先/预取调度及本地诊断、Demo 工作台均为[尚未发布的源码改动](docs/P1-P2.md)，新增三台真机证据见下文；最终 APK 未重新真机测试，见 [0.1.5 单次例外](docs/release-evidence/2026-12-25/0.1.5-maintainer-review.md)。
+> **0.1.5 已正式发布至 Maven Central：** 含 P1 渲染热点复用、P2 前台优先调度、视口诊断、音频与缓存稳定性修复。[0.1.5 单次验收例外](docs/release-evidence/2026-12-25/0.1.5-maintainer-review.md)保留真实快照真机证据，最终 CI 与双模拟器已通过。GitHub Release 附件暂待 Tag 创建权限。
 
 播放内核基于 Apache-2.0 官方 `SVGAPlayer-Android`（`662d0dc`）深度重构；资源管理层独立实现共享引用租约（`ResourceLease`）、按字节计量的 LRU 缓存（`ByteSizedCache`）、并发请求合并（Request Coalescing）及 View 生命周期安全绑定（`ManagedSvgaImageView`）。
 
@@ -34,7 +34,7 @@
 
 面向语聊房、直播礼物及 RecyclerView 高频复用：合并重复准备任务，通过租约保障活跃 View 所有权，限制缓存预算并取消已回收行的请求。目标是资源生命周期可预测，而不是所有场景都比官方渲染更快。
 
-- [Maven 快速接入](#接入指南)（已发布 0.1.4） · [Demo 与验收指南](docs/DEMO.md) · [最新已测试源码构建](https://github.com/rendonglugit/svga-next/actions/runs/51711509020)（CI 产物需登录）
+- [Maven 快速接入](#接入指南)（已发布 0.1.5） · [Demo 与验收指南](docs/DEMO.md) · [0.1.5 Demo 构建](https://github.com/rendonglugit/svga-next/actions/runs/51724124302/artifacts/17825273876)（CI 产物需登录）
 - [三台真机发布前验收](docs/STABILITY-2026-12-25.md) · [Pixel 8 原始跑分](docs/release-evidence/2026-12-25/pixel8-api37-benchmark.json)
 
 ### 最新发布前数据（db22a12 / 0.1.5-SNAPSHOT）
@@ -68,15 +68,15 @@ Pixel 8、Redmi 9C 各 10/10，vivo 六项定向测试通过。30 秒 Next 列�
 <!-- SYNC:FEATURES:BEGIN -->
 | 能力 | 版本 | 说明 |
 |---|---|---|
-| 资源租约与字节预算 | Maven 0.1.4 | ResourceLease、ByteSizedCache 与生命周期绑定；缓存淘汰不使活跃租约失效。缓存限额是估算，不是进程内存硬上限。 |
-| 在途合并与磁盘预取 | Maven 0.1.4 | 相同请求键共享准备过程；prefetchToDisk(URL) 预热编码文件，不分配位图或 SoundPool 采样。 |
-| 解码安全及采样档 | Maven 0.1.4 | P0 路径边界、ZIP 和解码准入限额、播放 FILE 验证后发布，以及 ORIGINAL / SMALL / MEDIUM 可选采样档。 |
-| Canvas 绘制与独立音频 | Maven 0.1.4 | FloatArray(11) 帧数据、全尺寸遮罩缓冲复用、Drawable 独立音频、正向跨帧触发和静态/离屏音频抑制；不是新 GPU 渲染器。 |
-| 动态内容与存量迁移 | Maven 0.1.4 | 最新请求优先的图片替换、逆变换矩形热区及保留旧 import/XML 的 svga-compat；仍需验证真实素材和 API 行为。 |
-| P1 绘制热点复用 | main 源码 | 复用 sprite/matte 索引；防护自定义绘制 clear/重绑与嵌套绘制；按 shape/clip 完整发布 Path。保持全尺寸遮罩。 |
-| P2 前台优先的内存预取 | main 源码 | 每 loader 最多排队 16 个不同预取键、前台同键提升/合并、不强制中断运行中解码；耗时资源清理移出 loader 锁。 |
-| P2 视口与本地诊断 | main 源码 | 宿主设置 viewportVisible、diagnostics 计数及 onFirstFrameDrawn CPU 完成回调；不自动轮询视口、不等于 GPU 呈现、无遥测上传。 |
-| 音频热路径与磁盘淘汰安全 | main 源码 | 共享流进入时注册、最后一条流结束或停止时反注册；排队 URL 缓存命中在键读锁内复查，真实缺失仅回退一次合并下载，ZIP 发布至首次解码受同键保护。 |
+| 资源租约与字节预算 | Maven 0.1.5 | ResourceLease、ByteSizedCache 与生命周期绑定；缓存淘汰不使活跃租约失效。缓存限额是估算，不是进程内存硬上限。 |
+| 在途合并与磁盘预取 | Maven 0.1.5 | 相同请求键共享准备过程；prefetchToDisk(URL) 预热编码文件，不分配位图或 SoundPool 采样。 |
+| 解码安全及采样档 | Maven 0.1.5 | P0 路径边界、ZIP 和解码准入限额、播放 FILE 验证后发布，以及 ORIGINAL / SMALL / MEDIUM 可选采样档。 |
+| Canvas 绘制与独立音频 | Maven 0.1.5 | FloatArray(11) 帧数据、全尺寸遮罩缓冲复用、Drawable 独立音频、正向跨帧触发和静态/离屏音频抑制；不是新 GPU 渲染器。 |
+| 动态内容与存量迁移 | Maven 0.1.5 | 最新请求优先的图片替换、逆变换矩形热区及保留旧 import/XML 的 svga-compat；仍需验证真实素材和 API 行为。 |
+| P1 绘制热点复用 | Maven 0.1.5 | 复用 sprite/matte 索引；防护自定义绘制 clear/重绑与嵌套绘制；按 shape/clip 完整发布 Path。保持全尺寸遮罩。 |
+| P2 前台优先的内存预取 | Maven 0.1.5 | 每 loader 最多排队 16 个不同预取键、前台同键提升/合并、不强制中断运行中解码；耗时资源清理移出 loader 锁。 |
+| P2 视口与本地诊断 | Maven 0.1.5 | 宿主设置 viewportVisible、diagnostics 计数及 onFirstFrameDrawn CPU 完成回调；不自动轮询视口、不等于 GPU 呈现、无遥测上传。 |
+| 音频热路径与磁盘淘汰安全 | Maven 0.1.5 | 共享流进入时注册、最后一条流结束或停止时反注册；排队 URL 缓存命中在键读锁内复查，真实缺失仅回退一次合并下载，ZIP 发布至首次解码受同键保护。 |
 <!-- SYNC:FEATURES:END -->
 
 **音频生命周期：** 有声素材准备前初始化共享音频池。全局 `SVGASoundManager.release()` 是终结当前音频池，不是暂停；先停止并清理 View、释放缓存所有权，再初始化新池并重新准备有声素材。
@@ -130,17 +130,17 @@ Pixel 8、Redmi 9C 各 10/10，vivo 六项定向测试通过。30 秒 Next 列�
 ./gradlew :svga-core:publishToMavenLocal :svga-player:publishToMavenLocal :svga-runtime:publishToMavenLocal :svga-compat:publishToMavenLocal
 ```
 
-正式版使用 `mavenCentral()`；仅源码开发时执行上述命令、配置 `mavenLocal()` 并使用本地候选 `0.1.5` 版本，不覆盖线上 0.1.4。按项目阶段选择依赖：
+正式版使用 `mavenCentral()` 直接接入 0.1.5；仅源码开发时才需要执行上述命令并配置 `mavenLocal()`。按项目场景选择依赖：
 
 ```kotlin
 // 方式 A（新项目推荐）：完整现代化运行时（租约所有权、请求合并、字节 LRU 缓存与 ManagedSvgaImageView）
-implementation("io.github.rendonglugit:svga-runtime:0.1.4")
+implementation("io.github.rendonglugit:svga-runtime:0.1.5")
 
 // 方式 B（存量项目极速平替）：旧版 import/XML 兼容迁移层（保留 com.opensource.svgaplayer 包名、0 行代码修改、Safe-Clear 防崩）
-implementation("io.github.rendonglugit:svga-compat:0.1.4")
+implementation("io.github.rendonglugit:svga-compat:0.1.5")
 ```
 
-源码构建：若已 publishToMavenLocal，且确需 P1/P2 API，将选定模块版本改为本地候选 `0.1.5`（不是 Central 版本）。
+P1/P2 API 已包含在 Maven 0.1.5 中，常规接入不需要本地构建。
 
 ### 1. 全局初始化配置（推荐在 Application 中）
 
@@ -215,7 +215,7 @@ svgaView.clearRequest()
 configurations.configureEach {
     resolutionStrategy.dependencySubstitution {
         substitute(module("com.github.yyued:SVGAPlayer-Android"))
-            .using(module("io.github.rendonglugit:svga-compat:0.1.4"))
+            .using(module("io.github.rendonglugit:svga-compat:0.1.5"))
             .because("一键无感升级到 SVGA-Next 高性能内核")
     }
 }
@@ -243,4 +243,4 @@ configurations.configureEach {
 
 ### main 分支 P1/P2 新接口
 
-可选 `loader.prefetch()`、`view.viewportVisible`、本地 `loader.diagnostics()`、`view.onFirstFrameDrawn` 及性能验收边界见 [P1/P2](docs/P1-P2.md)，这些接口尚未进入 Maven 0.1.4。
+可选 `loader.prefetch()`、`view.viewportVisible`、本地 `loader.diagnostics()`、`view.onFirstFrameDrawn` 及性能验收边界见 [P1/P2](docs/P1-P2.md)，这些接口从 Maven 0.1.5 起可用。

@@ -1,6 +1,6 @@
 # English demo / live verification guide
 
-The sample APK is built from the **same checkout** as the four library modules. Main is currently the unpublished `0.1.5` candidate (P1/P2 + stability fixes + Demo); Maven Central `0.1.4` is the immutable P0 release. Do not confuse the two.
+The sample APK is built from the **same checkout** as the four library modules. Maven Central `0.1.5` is published from source `7a4a350`. The [versioned sample build](https://github.com/rendonglugit/svga-next/actions/runs/51724124302/artifacts/17825273876) is available as a CI artifact (sign-in required). GitHub Release attachment publication is pending tag-creation authorization.
 
 ## Start in English
 

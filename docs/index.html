@@ -254,9 +254,9 @@
     </p>
 <!-- SYNC:STATUS:BEGIN -->
     <div class="release-strip">
-      <div><span class="status-tag">Maven Central</span> <strong>0.1.4</strong><p><span class="en">Published P0 and prior capabilities.</span><span class="zh">正式发布 P0 与已有能力。</span></p></div>
-      <div><span class="status-tag">main / Demo</span> <strong>0.1.5</strong><p><span class="en">Release candidate; not published on Central.</span><span class="zh">发布候选，尚未发布至 Central。</span></p></div>
-      <div><span class="status-tag"><span class="en">Verified baseline</span><span class="zh">验收基线</span></span> <strong>db22a12</strong><p><span class="en">220 tests passed; 177 audited files.</span><span class="zh">220 项测试通过；177 个文件审计。</span> <a href="https://github.com/rendonglugit/svga-next/actions/runs/51711509020"><span class="en">Build artifacts</span><span class="zh">构建产物</span></a></p></div>
+      <div><span class="status-tag">Maven Central</span> <strong>0.1.5</strong><p><span class="en">Published runtime and compatibility modules.</span><span class="zh">正式发布运行时与兼容模块。</span></p></div>
+      <div><span class="status-tag">main / Demo</span> <strong>0.1.5</strong><p><span class="en">Published source.</span><span class="zh">已发布源码。</span></p></div>
+      <div><span class="status-tag"><span class="en">Verified baseline</span><span class="zh">验收基线</span></span> <strong>7a4a350</strong><p><span class="en">220 tests passed; 177 audited files.</span><span class="zh">220 项测试通过；177 个文件审计。</span> <a href="https://github.com/rendonglugit/svga-next/actions/runs/51724124212"><span class="en">Build artifacts</span><span class="zh">构建产物</span></a></p></div>
     </div>
     <p class="section-sub"><span class="en">Pixel 8/API 37 and Redmi 9C/API 29: 10/10 each; vivo/API 35: six targeted tests. Snapshot evidence, not final APK; see the 0.1.5-only maintainer exception.</span><span class="zh">Pixel 8/API 37 与 Redmi 9C/API 29 各 10/10；vivo/API 35 六项定向用例。快照证据非最终 APK；见 0.1.5 单次例外。</span> <a href="https://github.com/rendonglugit/svga-next/blob/main/docs/STABILITY-2026-12-25.md"><span class="en">Device evidence</span><span class="zh">真机证据</span></a></p>
     <p class="section-sub"><span class="en">Android API 21+ · compileSdk 35 · Kotlin 2.1.0</span><span class="zh">Android API 21+ · compileSdk 35 · Kotlin 2.1.0</span></p>
@@ -266,7 +266,7 @@
         <span class="en">Maven Quick Start</span>
         <span class="zh">Maven 快速接入</span>
       </a>
-      <a class="btn btn-secondary" href="#demo"><span class="en">Demo &amp; Verification</span><span class="zh">示例与验证</span></a>
+      <a class="btn btn-secondary" href="https://github.com/rendonglugit/svga-next/actions/runs/51724124302/artifacts/17825273876"><span class="en">0.1.5 Demo APK (CI, sign-in)</span><span class="zh">0.1.5 Demo 包（CI，需登录）</span></a>
       <a class="btn btn-secondary" href="https://github.com/rendonglugit/svga-next" target="_blank" rel="noopener">
         <span>GitHub Repository ↗</span>
       </a>
@@ -316,15 +316,15 @@
       </p>
 <!-- SYNC:FEATURES:BEGIN -->
       <div class="grid-3">
-        <div class="card"><span class="status-tag">Maven 0.1.4</span><h3><span class="en">Resource ownership and byte budgets</span><span class="zh">资源租约与字节预算</span></h3><p><span class="en">ResourceLease, ByteSizedCache and lifecycle binding keep active client leases valid through cache eviction. Cache limits are estimates, not process memory caps.</span><span class="zh">ResourceLease、ByteSizedCache 与生命周期绑定；缓存淘汰不使活跃租约失效。缓存限额是估算，不是进程内存硬上限。</span></p></div>
-        <div class="card"><span class="status-tag">Maven 0.1.4</span><h3><span class="en">Coalescing and disk prefetch</span><span class="zh">在途合并与磁盘预取</span></h3><p><span class="en">Same request key shares preparation; prefetchToDisk(URL) warms encoded bytes without bitmap or SoundPool sample allocation.</span><span class="zh">相同请求键共享准备过程；prefetchToDisk(URL) 预热编码文件，不分配位图或 SoundPool 采样。</span></p></div>
-        <div class="card"><span class="status-tag">Maven 0.1.4</span><h3><span class="en">Decode safety and sampling</span><span class="zh">解码安全及采样档</span></h3><p><span class="en">P0 canonical path containment, ZIP and decode admission limits, validated playback FILE publication and ORIGINAL / SMALL / MEDIUM opt-in sampling tiers.</span><span class="zh">P0 路径边界、ZIP 和解码准入限额、播放 FILE 验证后发布，以及 ORIGINAL / SMALL / MEDIUM 可选采样档。</span></p></div>
-        <div class="card"><span class="status-tag">Maven 0.1.4</span><h3><span class="en">Canvas rendering and independent audio</span><span class="zh">Canvas 绘制与独立音频</span></h3><p><span class="en">FloatArray(11) frame data, reusable full-size matte buffers, per-Drawable audio streams, forward cue crossing and static/off-screen audio suppression; not a new GPU renderer.</span><span class="zh">FloatArray(11) 帧数据、全尺寸遮罩缓冲复用、Drawable 独立音频、正向跨帧触发和静态/离屏音频抑制；不是新 GPU 渲染器。</span></p></div>
-        <div class="card"><span class="status-tag">Maven 0.1.4</span><h3><span class="en">Dynamic content and legacy migration</span><span class="zh">动态内容与存量迁移</span></h3><p><span class="en">Latest-request image replacement, inverse-transformed rectangular hit regions and legacy import/XML-preserving svga-compat; validate actual assets and API behavior.</span><span class="zh">最新请求优先的图片替换、逆变换矩形热区及保留旧 import/XML 的 svga-compat；仍需验证真实素材和 API 行为。</span></p></div>
-        <div class="card"><span class="status-tag">main source / 源码</span><h3><span class="en">P1 renderer scratch reuse</span><span class="zh">P1 绘制热点复用</span></h3><p><span class="en">Reusable sprite/matte slots; guarded custom draw clear/rebind and nested draw; fully published per-shape/clip Paths. Full matte bounds retained.</span><span class="zh">复用 sprite/matte 索引；防护自定义绘制 clear/重绑与嵌套绘制；按 shape/clip 完整发布 Path。保持全尺寸遮罩。</span></p></div>
-        <div class="card"><span class="status-tag">main source / 源码</span><h3><span class="en">P2 foreground-first memory prefetch</span><span class="zh">P2 前台优先的内存预取</span></h3><p><span class="en">Up to 16 distinct speculative keys per loader, exact-key foreground promotion/merging, no interruption of running decode; retirement outside loader lock.</span><span class="zh">每 loader 最多排队 16 个不同预取键、前台同键提升/合并、不强制中断运行中解码；耗时资源清理移出 loader 锁。</span></p></div>
-        <div class="card"><span class="status-tag">main source / 源码</span><h3><span class="en">P2 viewport and local diagnostics</span><span class="zh">P2 视口与本地诊断</span></h3><p><span class="en">Host-set viewportVisible, diagnostics counters and onFirstFrameDrawn CPU completion; not automatic viewport polling, GPU presentation or uploaded telemetry.</span><span class="zh">宿主设置 viewportVisible、diagnostics 计数及 onFirstFrameDrawn CPU 完成回调；不自动轮询视口、不等于 GPU 呈现、无遥测上传。</span></p></div>
-        <div class="card"><span class="status-tag">main source / 源码</span><h3><span class="en">Audio hot path and cache eviction safety</span><span class="zh">音频热路径与磁盘淘汰安全</span></h3><p><span class="en">Register shared streams on entry and unregister on last stream/stop; recheck queued URL cache hits under the keyed read lock, coalesce one genuine-miss fallback, and protect ZIP publication through its first decode.</span><span class="zh">共享流进入时注册、最后一条流结束或停止时反注册；排队 URL 缓存命中在键读锁内复查，真实缺失仅回退一次合并下载，ZIP 发布至首次解码受同键保护。</span></p></div>
+        <div class="card"><span class="status-tag">Maven 0.1.5</span><h3><span class="en">Resource ownership and byte budgets</span><span class="zh">资源租约与字节预算</span></h3><p><span class="en">ResourceLease, ByteSizedCache and lifecycle binding keep active client leases valid through cache eviction. Cache limits are estimates, not process memory caps.</span><span class="zh">ResourceLease、ByteSizedCache 与生命周期绑定；缓存淘汰不使活跃租约失效。缓存限额是估算，不是进程内存硬上限。</span></p></div>
+        <div class="card"><span class="status-tag">Maven 0.1.5</span><h3><span class="en">Coalescing and disk prefetch</span><span class="zh">在途合并与磁盘预取</span></h3><p><span class="en">Same request key shares preparation; prefetchToDisk(URL) warms encoded bytes without bitmap or SoundPool sample allocation.</span><span class="zh">相同请求键共享准备过程；prefetchToDisk(URL) 预热编码文件，不分配位图或 SoundPool 采样。</span></p></div>
+        <div class="card"><span class="status-tag">Maven 0.1.5</span><h3><span class="en">Decode safety and sampling</span><span class="zh">解码安全及采样档</span></h3><p><span class="en">P0 canonical path containment, ZIP and decode admission limits, validated playback FILE publication and ORIGINAL / SMALL / MEDIUM opt-in sampling tiers.</span><span class="zh">P0 路径边界、ZIP 和解码准入限额、播放 FILE 验证后发布，以及 ORIGINAL / SMALL / MEDIUM 可选采样档。</span></p></div>
+        <div class="card"><span class="status-tag">Maven 0.1.5</span><h3><span class="en">Canvas rendering and independent audio</span><span class="zh">Canvas 绘制与独立音频</span></h3><p><span class="en">FloatArray(11) frame data, reusable full-size matte buffers, per-Drawable audio streams, forward cue crossing and static/off-screen audio suppression; not a new GPU renderer.</span><span class="zh">FloatArray(11) 帧数据、全尺寸遮罩缓冲复用、Drawable 独立音频、正向跨帧触发和静态/离屏音频抑制；不是新 GPU 渲染器。</span></p></div>
+        <div class="card"><span class="status-tag">Maven 0.1.5</span><h3><span class="en">Dynamic content and legacy migration</span><span class="zh">动态内容与存量迁移</span></h3><p><span class="en">Latest-request image replacement, inverse-transformed rectangular hit regions and legacy import/XML-preserving svga-compat; validate actual assets and API behavior.</span><span class="zh">最新请求优先的图片替换、逆变换矩形热区及保留旧 import/XML 的 svga-compat；仍需验证真实素材和 API 行为。</span></p></div>
+        <div class="card"><span class="status-tag">Maven 0.1.5</span><h3><span class="en">P1 renderer scratch reuse</span><span class="zh">P1 绘制热点复用</span></h3><p><span class="en">Reusable sprite/matte slots; guarded custom draw clear/rebind and nested draw; fully published per-shape/clip Paths. Full matte bounds retained.</span><span class="zh">复用 sprite/matte 索引；防护自定义绘制 clear/重绑与嵌套绘制；按 shape/clip 完整发布 Path。保持全尺寸遮罩。</span></p></div>
+        <div class="card"><span class="status-tag">Maven 0.1.5</span><h3><span class="en">P2 foreground-first memory prefetch</span><span class="zh">P2 前台优先的内存预取</span></h3><p><span class="en">Up to 16 distinct speculative keys per loader, exact-key foreground promotion/merging, no interruption of running decode; retirement outside loader lock.</span><span class="zh">每 loader 最多排队 16 个不同预取键、前台同键提升/合并、不强制中断运行中解码；耗时资源清理移出 loader 锁。</span></p></div>
+        <div class="card"><span class="status-tag">Maven 0.1.5</span><h3><span class="en">P2 viewport and local diagnostics</span><span class="zh">P2 视口与本地诊断</span></h3><p><span class="en">Host-set viewportVisible, diagnostics counters and onFirstFrameDrawn CPU completion; not automatic viewport polling, GPU presentation or uploaded telemetry.</span><span class="zh">宿主设置 viewportVisible、diagnostics 计数及 onFirstFrameDrawn CPU 完成回调；不自动轮询视口、不等于 GPU 呈现、无遥测上传。</span></p></div>
+        <div class="card"><span class="status-tag">Maven 0.1.5</span><h3><span class="en">Audio hot path and cache eviction safety</span><span class="zh">音频热路径与磁盘淘汰安全</span></h3><p><span class="en">Register shared streams on entry and unregister on last stream/stop; recheck queued URL cache hits under the keyed read lock, coalesce one genuine-miss fallback, and protect ZIP publication through its first decode.</span><span class="zh">共享流进入时注册、最后一条流结束或停止时反注册；排队 URL 缓存命中在键读锁内复查，真实缺失仅回退一次合并下载，ZIP 发布至首次解码受同键保护。</span></p></div>
       </div>
 <!-- SYNC:FEATURES:END -->
     </section>
@@ -474,8 +474,8 @@
         <span class="zh">快速接入</span>
       </h2>
       <p class="section-sub">
-        <span class="en">Choose the published runtime or compatibility module; source-only APIs require building main.</span>
-        <span class="zh">正式版可选 svga-runtime 或 svga-compat；源码独有接口需构建 main。</span>
+        <span class="en">Choose the published runtime or compatibility module; P1/P2 APIs are available in 0.1.5.</span>
+        <span class="zh">正式版可选 svga-runtime 或 svga-compat；P1/P2 接口已包含于 0.1.5。</span>
       </p>
 
       <div class="tabs">
@@ -489,7 +489,7 @@
         <div class="code-wrap">
           <button class="copy-btn" type="button" data-copy="code-runtime">Copy</button>
           <pre id="code-runtime">// 1. build.gradle.kts
-implementation("io.github.rendonglugit:svga-runtime:0.1.4")
+implementation("io.github.rendonglugit:svga-runtime:0.1.5")
 
 // 2. Application.onCreate()
 class MainApplication : Application() {
@@ -521,7 +521,7 @@ svgaView.clearRequest()</pre>
 configurations.configureEach {
     resolutionStrategy.dependencySubstitution {
         substitute(module("com.github.yyued:SVGAPlayer-Android"))
-            .using(module("io.github.rendonglugit:svga-compat:0.1.4"))
+            .using(module("io.github.rendonglugit:svga-compat:0.1.5"))
             .because("Upgrade to SVGA-Next with Safe-Clear &amp; SVGAActivitiesCache")
     }
 }</pre>
@@ -544,7 +544,7 @@ svgaView.bind(MainApplication.svgaLoader, SvgaRequest(SvgaSource.Asset("dynamic_
 
       <!-- SYNC:SOURCE_TAB:BEGIN -->
       <div class="tab-panel" id="tab-source">
-        <p><span class="en">Build current source locally; not a Maven Central artifact.</span><span class="zh">本地构建 main；不是 Maven Central 发布版本。</span></p>
+        <p><span class="en">Optional local source build; prefer Maven Central for normal integration.</span><span class="zh">可选本地源码构建，正常接入优先 Maven Central。</span></p>
         <div class="code-wrap">
           <button class="copy-btn" type="button" data-copy="code-source">Copy</button>
           <pre id="code-source"># Build and install local Maven coordinates
@@ -553,7 +553,7 @@ svgaView.bind(MainApplication.svgaLoader, SvgaRequest(SvgaSource.Asset("dynamic_
 // Consuming app: add mavenLocal() before mavenCentral()
 implementation(&quot;io.github.rendonglugit:svga-runtime:0.1.5&quot;)
 
-// Source-only APIs: opt-in preparation and visibility; do not use with 0.1.4
+// Optional APIs available in Maven Central 0.1.5
 val pending = loader.prefetch(request)
 view.viewportVisible = isRowVisible
 val snapshot = loader.diagnostics()
