@@ -551,6 +551,219 @@ class PlayerResourceTest {
         }
     }
 
+    @Test fun queuedRawUrlCacheEvictionFallsBackToNetworkExactlyOnce() = verifyQueuedUrlEviction(false)
+    @Test fun queuedDirectoryUrlCacheEvictionFallsBackToNetworkExactlyOnce() = verifyQueuedUrlEviction(true)
+
+    private fun verifyQueuedUrlEviction(directory: Boolean) {
+        val parser = SVGAParser(RuntimeEnvironment.getApplication())
+        val url = URL("https://example.invalid/eviction-${UUID.randomUUID()}.svga")
+        val key = SVGACache.buildCacheKey(url)
+        val source = movie(emptyMap())
+        val raw = SVGACache.buildSvgaFile(key)
+        val dir = SVGACache.buildCacheDir(key)
+        val payload = if (directory) ByteArrayOutputStream().use { output ->
+            java.util.zip.ZipOutputStream(output).use { archive ->
+                archive.putNextEntry(java.util.zip.ZipEntry("movie.binary"))
+                archive.write(MovieEntity.ADAPTER.encode(source))
+                archive.closeEntry()
+            }
+            output.toByteArray()
+        } else compressed(source)
+        val cached = if (directory) dir.apply {
+            mkdirs()
+            resolve("movie.binary").writeBytes(MovieEntity.ADAPTER.encode(source))
+        } else raw.apply { writeBytes(payload) }
+        val entered = CountDownLatch(1)
+        val unblock = CountDownLatch(1)
+        var downloads = 0
+        var successes = 0
+        val failures = mutableListOf<Exception>()
+        parser.fileDownloader = object : SVGAParser.FileDownloader() {
+            override fun resume(url: URL, complete: (InputStream) -> Unit, failure: (Exception) -> Unit): () -> Unit {
+                downloads++
+                ByteArrayInputStream(payload).use(complete)
+                return {}
+            }
+        }
+        executor.execute { entered.countDown(); check(unblock.await(5, TimeUnit.SECONDS)) }
+        try {
+            assertTrue(entered.await(5, TimeUnit.SECONDS))
+            parser.decodeFromURL(url, object : SVGAParser.ParseCompletion {
+                override fun onComplete(videoItem: SVGAVideoEntity) { successes++; videoItem.clear() }
+                override fun onError() { failures += IOException("Unexpected error") }
+                override fun onError(error: Exception) { failures += error }
+            })
+            assertTrue(cached.exists())
+            SVGACache.trimCache(0L)
+            assertFalse("Eviction must occur before the worker acquires its read lock", cached.exists())
+        } finally { unblock.countDown() }
+        try {
+            repeat(3) { drain() }
+            assertEquals(1, downloads)
+            assertEquals(1, successes)
+            assertTrue(failures.toString(), failures.isEmpty())
+        } finally {
+            dir.deleteRecursively()
+            raw.delete()
+        }
+    }
+
+    @Test fun queuedUrlHitRechecksReplacementRepresentationWithoutDownloading() {
+        val parser = SVGAParser(RuntimeEnvironment.getApplication())
+        val url = URL("https://example.invalid/representation-${UUID.randomUUID()}.svga")
+        val key = SVGACache.buildCacheKey(url)
+        val source = movie(emptyMap())
+        val dir = SVGACache.buildCacheDir(key).apply {
+            mkdirs()
+            resolve("movie.binary").writeBytes(MovieEntity.ADAPTER.encode(source))
+        }
+        val raw = SVGACache.buildSvgaFile(key)
+        val blocker = CountDownLatch(1)
+        var successes = 0
+        var failures = 0
+        var downloads = 0
+        parser.fileDownloader = object : SVGAParser.FileDownloader() {
+            override fun resume(url: URL, complete: (InputStream) -> Unit, failure: (Exception) -> Unit): () -> Unit {
+                downloads++
+                failure(IOException("Unexpected download"))
+                return {}
+            }
+        }
+        executor.execute { check(blocker.await(5, TimeUnit.SECONDS)) }
+        try {
+            parser.decodeFromURL(url, object : SVGAParser.ParseCompletion {
+                override fun onComplete(videoItem: SVGAVideoEntity) { successes++; videoItem.clear() }
+                override fun onError() { failures++ }
+            })
+            fileLocks.withLock(key) {
+                raw.writeBytes(compressed(source))
+                assertTrue(dir.deleteRecursively())
+            }
+        } finally { blocker.countDown() }
+        try {
+            drain()
+            assertEquals(1, successes)
+            assertEquals(0, failures)
+            assertEquals(0, downloads)
+        } finally { raw.delete(); dir.deleteRecursively() }
+    }
+
+    @Test fun evictedUrlFallbackCoalescesAndCancellationDoesNotAbortOtherSubscriber() {
+        val parser = SVGAParser(RuntimeEnvironment.getApplication())
+        val url = URL("https://example.invalid/fallback-${UUID.randomUUID()}.svga")
+        val raw = SVGACache.buildSvgaFile(SVGACache.buildCacheKey(url)).apply {
+            writeBytes(compressed(movie(emptyMap())))
+        }
+        val blocker = CountDownLatch(1)
+        var downloads = 0
+        var stops = 0
+        var successes = 0
+        var cancelledCallbacks = 0
+        var failures = 0
+        lateinit var deliver: (InputStream) -> Unit
+        parser.fileDownloader = object : SVGAParser.FileDownloader() {
+            override fun resume(url: URL, complete: (InputStream) -> Unit, failure: (Exception) -> Unit): () -> Unit {
+                downloads++
+                deliver = complete
+                return { stops++ }
+            }
+        }
+        executor.execute { check(blocker.await(5, TimeUnit.SECONDS)) }
+        val first = parser.decodeFromURL(url, object : SVGAParser.ParseCompletion {
+            override fun onComplete(videoItem: SVGAVideoEntity) { cancelledCallbacks++; videoItem.clear() }
+            override fun onError() { cancelledCallbacks++ }
+        })!!
+        try {
+            parser.decodeFromURL(url, object : SVGAParser.ParseCompletion {
+                override fun onComplete(videoItem: SVGAVideoEntity) { successes++; videoItem.clear() }
+                override fun onError() { failures++ }
+            })
+            SVGACache.trimCache(0L)
+            assertFalse(raw.exists())
+        } finally { blocker.countDown() }
+        try {
+            drain()
+            assertEquals(1, downloads)
+            first()
+            assertEquals(0, stops)
+            ByteArrayInputStream(compressed(movie(emptyMap()))).use(deliver)
+            drain()
+            assertEquals(1, successes)
+            assertEquals(0, cancelledCallbacks)
+            assertEquals(0, failures)
+        } finally { first(); raw.delete() }
+    }
+
+    @Test fun lastEvictedUrlFallbackSubscriberCancelsTransportAndIgnoresLateCompletion() {
+        val parser = SVGAParser(RuntimeEnvironment.getApplication())
+        val url = URL("https://example.invalid/fallback-last-${UUID.randomUUID()}.svga")
+        val raw = SVGACache.buildSvgaFile(SVGACache.buildCacheKey(url)).apply {
+            writeBytes(compressed(movie(emptyMap())))
+        }
+        val blocker = CountDownLatch(1)
+        var downloads = 0
+        var stops = 0
+        var callbacks = 0
+        lateinit var deliver: (InputStream) -> Unit
+        parser.fileDownloader = object : SVGAParser.FileDownloader() {
+            override fun resume(url: URL, complete: (InputStream) -> Unit, failure: (Exception) -> Unit): () -> Unit {
+                downloads++
+                deliver = complete
+                return { stops++ }
+            }
+        }
+        executor.execute { check(blocker.await(5, TimeUnit.SECONDS)) }
+        val cancel = parser.decodeFromURL(url, object : SVGAParser.ParseCompletion {
+            override fun onComplete(videoItem: SVGAVideoEntity) { callbacks++; videoItem.clear() }
+            override fun onError() { callbacks++ }
+        })!!
+        try {
+            SVGACache.trimCache(0L)
+            assertFalse(raw.exists())
+        } finally { blocker.countDown() }
+        try {
+            drain()
+            assertEquals(1, downloads)
+            cancel()
+            cancel()
+            assertEquals(1, stops)
+            ByteArrayInputStream(compressed(movie(emptyMap()))).use(deliver)
+            drain()
+            assertEquals(0, callbacks)
+            assertFalse(raw.exists())
+        } finally { cancel(); raw.delete() }
+    }
+
+    @Test fun cancellationBeforeQueuedCacheFallbackNeverStartsTransport() {
+        val parser = SVGAParser(RuntimeEnvironment.getApplication())
+        val url = URL("https://example.invalid/cancelled-hit-${UUID.randomUUID()}.svga")
+        val raw = SVGACache.buildSvgaFile(SVGACache.buildCacheKey(url)).apply {
+            writeBytes(compressed(movie(emptyMap())))
+        }
+        val blocker = CountDownLatch(1)
+        var downloads = 0
+        var callbacks = 0
+        parser.fileDownloader = object : SVGAParser.FileDownloader() {
+            override fun resume(url: URL, complete: (InputStream) -> Unit, failure: (Exception) -> Unit): () -> Unit {
+                downloads++
+                return {}
+            }
+        }
+        executor.execute { check(blocker.await(5, TimeUnit.SECONDS)) }
+        try {
+            val cancel = parser.decodeFromURL(url, object : SVGAParser.ParseCompletion {
+                override fun onComplete(videoItem: SVGAVideoEntity) { callbacks++; videoItem.clear() }
+                override fun onError() { callbacks++ }
+            })!!
+            SVGACache.trimCache(0L)
+            cancel()
+        } finally { blocker.countDown() }
+        drain()
+        assertEquals(0, downloads)
+        assertEquals(0, callbacks)
+        raw.delete()
+    }
+
     @Test fun prefetchPrefersExtractedDirectoryOverRawFile() {
         val parser = SVGAParser(RuntimeEnvironment.getApplication())
         val url = URL("https://example.invalid/${UUID.randomUUID()}.svga")

@@ -439,22 +439,13 @@ class SVGAParser(context: Context?) {
         val urlPath = url.toString()
         LogUtils.info(TAG, "================ decode from url: $urlPath ================")
         val cacheKey = SVGACache.buildCacheKey(url);
-        // This probe only selects a route. Actual reads take the keyed lock on the worker.
-        val artifact = cachedUrlArtifact(cacheKey)
-        if (artifact != null) {
-            LogUtils.info(TAG, "this url cached")
-            return enqueueLocal(callback, urlPath) { guarded, cancelled ->
-                if (artifact.isDirectory) {
-                    if (!cancelled()) decodeFromCacheKey(cacheKey, guarded, urlPath, playCallback, targetSize)
-                } else {
-                    decodeFromSVGAFileCacheKeyWithSize(cacheKey, guarded, playCallback, urlPath, targetSize,
-                        dispatch = false, cancelled = cancelled)
-                }
-            }
-        }
-        LogUtils.info(TAG, "no cached, prepare to download")
+        // The caller-side probe remains an unlocked, read-only hint. A queued hit may
+        // disappear (or change cache representation) before the worker runs.
+        val hasCacheHint = cachedUrlArtifact(cacheKey) != null
         val cancelled = AtomicBoolean(false)
-        val local = AtomicReference<(() -> Unit)?>(null)
+        val cacheDecode = AtomicReference<(() -> Unit)?>(null)
+        val download = AtomicReference<(() -> Unit)?>(null)
+        val downloadedDecode = AtomicReference<(() -> Unit)?>(null)
         val guard = object : ParseCompletion {
             override fun onComplete(videoItem: SVGAVideoEntity) {
                 if (cancelled.get() || callback == null) videoItem.clear()
@@ -463,26 +454,92 @@ class SVGAParser(context: Context?) {
             override fun onError() { if (!cancelled.get()) callback?.onError() }
             override fun onError(error: Exception) { if (!cancelled.get()) callback?.onError(error) }
         }
-        val cancelDownload = downloadShared(url, { payload ->
-            if (!cancelled.get()) {
-                // Hold the single shared response reservation through every queued consumer.
-                val owner = payload.budget.retain()
-                val cancelDecode = enqueueLocal(guard, urlPath, releaseWork = owner::close) { completion, stopped ->
-                    DecodeBudget.open().use { budget ->
-                        val isCancelled = { cancelled.get() || stopped() }
-                        decodeAndPrepare(payload.bytes, cacheKey, completion, playCallback, urlPath,
-                            targetSize, budget, isCancelled, publishRaw = true)
+        fun remember(slot: AtomicReference<(() -> Unit)?>, cancel: () -> Unit) {
+            slot.set(cancel)
+            if (cancelled.get()) slot.getAndSet(null)?.invoke()
+        }
+        fun startDownload() {
+            if (cancelled.get()) return
+            val cancelDownload = downloadShared(url, { payload ->
+                if (!cancelled.get()) {
+                    // Hold the single shared response reservation through every queued consumer.
+                    val owner = payload.budget.retain()
+                    val cancelDecode = enqueueLocal(guard, urlPath, releaseWork = owner::close) { completion, stopped ->
+                        DecodeBudget.open().use { budget ->
+                            val isCancelled = { cancelled.get() || stopped() }
+                            decodeAndPrepare(payload.bytes, cacheKey, completion, playCallback, urlPath,
+                                targetSize, budget, isCancelled, publishRaw = true)
+                        }
                     }
+                    remember(downloadedDecode, cancelDecode)
                 }
-                local.set(cancelDecode)
-                if (cancelled.get()) local.getAndSet(null)?.invoke()
+            }, { invokeErrorCallback(it, guard, alias = urlPath) })
+            remember(download, cancelDownload)
+        }
+        if (hasCacheHint) {
+            val cancelCacheDecode = enqueueLocal(guard, urlPath) { completion, stopped ->
+                val isCancelled = { cancelled.get() || stopped() }
+                val found = DecodeBudget.open().use { budget ->
+                    if (isCancelled()) return@use true
+                    val video = loadCachedUrlIfPresent(cacheKey, targetSize, budget, isCancelled)
+                        ?: return@use false
+                    if (isCancelled()) video.clear()
+                    else prepareForPlayback(video, completion, urlPath, playCallback, budget)
+                    true
+                }
+                // Only a genuine cache miss retries, once, via the existing
+                // coalesced transport. Decode/admission failures still surface.
+                if (!found && !isCancelled()) startDownload()
             }
-        }, { invokeErrorCallback(it, guard, alias = urlPath) })
+            remember(cacheDecode, cancelCacheDecode)
+        } else {
+            startDownload()
+        }
         return {
             cancelled.set(true)
-            cancelDownload()
-            local.getAndSet(null)?.invoke()
+            cacheDecode.getAndSet(null)?.invoke()
+            download.getAndSet(null)?.invoke()
+            downloadedDecode.getAndSet(null)?.invoke()
             Unit
+        }
+    }
+
+    private sealed class CachedUrlData {
+        class Directory(val video: SVGAVideoEntity) : CachedUrlData()
+        class Raw(val bytes: ByteArray) : CachedUrlData()
+    }
+
+    private fun loadCachedUrlIfPresent(
+        cacheKey: String, targetSize: Pair<Int, Int>, budget: DecodeBudget.Scope, cancelled: () -> Boolean,
+    ): SVGAVideoEntity? {
+        var directoryAttempted = false
+        val data: CachedUrlData? = try {
+            fileLocks.read(cacheKey) {
+                // Select the CURRENT representation and read it in the same
+                // critical section. Idle eviction cannot invalidate this read.
+                val artifact = cachedUrlArtifact(cacheKey) ?: return@read null
+                if (cancelled()) throw java.util.concurrent.CancellationException()
+                if (artifact.isDirectory) {
+                    directoryAttempted = true
+                    CachedUrlData.Directory(validateEntity(decodeCachedDirectory(cacheKey, targetSize, budget)))
+                } else {
+                    SVGACache.touch(artifact)
+                    CachedUrlData.Raw(FileInputStream(artifact).use {
+                        readBounded(it, budget.limits.maxInputBytes, cancelled, budget)
+                    })
+                }
+            }
+        } catch (error: Exception) {
+            // Do not try to acquire a write lock while still holding a read lock.
+            if (directoryAttempted && !isAdmissionFailure(error) && !cancelled()) {
+                clearCorruptCacheDirectoryIfInvalid(cacheKey, targetSize)
+            }
+            throw error
+        }
+        return when (data) {
+            null -> null
+            is CachedUrlData.Directory -> data.video
+            is CachedUrlData.Raw -> decodeRawCacheBytes(data.bytes, cacheKey, targetSize, budget, cancelled)
         }
     }
 
@@ -515,12 +572,7 @@ class SVGAParser(context: Context?) {
                         SVGACache.touch(file)
                         FileInputStream(file).use { readBounded(it, budget.limits.maxInputBytes, cancelled, budget) }
                     }
-                    val video = try {
-                        decodeBytes(bytes, cacheKey, targetSize, budget, cancelled)
-                    } catch (error: Exception) {
-                        if (!isAdmissionFailure(error) && !cancelled()) removeRawIfUnchanged(cacheKey, bytes)
-                        throw error
-                    }
+                    val video = decodeRawCacheBytes(bytes, cacheKey, targetSize, budget, cancelled)
                     // Do not treat transient audio preparation errors as corrupt disk content.
                     prepareForPlayback(video, callback, alias, playCallback, budget)
                 }
@@ -532,6 +584,16 @@ class SVGAParser(context: Context?) {
         }
         if (!dispatch) task.run()
         else try { threadPoolExecutor.execute(task) } catch (e: Exception) { invokeErrorCallback(e, callback, alias) }
+    }
+
+    private fun decodeRawCacheBytes(
+        bytes: ByteArray, cacheKey: String, targetSize: Pair<Int, Int>,
+        budget: DecodeBudget.Scope, cancelled: () -> Boolean,
+    ): SVGAVideoEntity = try {
+        decodeBytes(bytes, cacheKey, targetSize, budget, cancelled)
+    } catch (error: Exception) {
+        if (!isAdmissionFailure(error) && !cancelled()) removeRawIfUnchanged(cacheKey, bytes)
+        throw error
     }
 
     private fun isAdmissionFailure(error: Throwable): Boolean =
@@ -661,10 +723,7 @@ class SVGAParser(context: Context?) {
         // Validate caller-provided keys before any fallback lookup or extraction.
         val cacheDir = SVGACache.buildCacheDir(cacheKey)
         if (isZipFile(bytes)) {
-            fileLocks.withLock(cacheKey) {
-                if (!hasValidCacheManifest(cacheDir)) ByteArrayInputStream(bytes).use { unzip(it, cacheKey, cancelled) }
-            }
-            return loadValidatedDirectory(cacheKey, targetSize, budget)
+            return loadValidatedZipDirectory(bytes, cacheKey, targetSize, budget, cancelled)
         }
         val inflated = inflate(bytes, cancelled, budget)
         val entity = SVGAVideoEntity(MovieEntity.ADAPTER.decode(inflated), cacheDir,
@@ -771,24 +830,26 @@ class SVGAParser(context: Context?) {
         }
     }
 
-    private fun decodeFromCacheKey(
-        cacheKey: String, callback: ParseCompletion?, alias: String?, playCallback: PlayCallback?,
-        targetSize: Pair<Int, Int>,
-    ) {
+    private fun loadValidatedZipDirectory(
+        bytes: ByteArray, cacheKey: String, targetSize: Pair<Int, Int>,
+        budget: DecodeBudget.Scope, cancelled: () -> Boolean,
+    ): SVGAVideoEntity {
+        val cacheDir = SVGACache.buildCacheDir(cacheKey)
         try {
-            DecodeBudget.open().use { budget ->
-                val video = loadValidatedDirectory(cacheKey, targetSize, budget)
-                prepareForPlayback(video, callback, alias, playCallback, budget)
+            // Existing manifests still allow parallel readers. On a miss,
+            // publish and perform the FIRST read under one exclusive lock.
+            return fileLocks.read(cacheKey) {
+                if (cancelled()) throw java.util.concurrent.CancellationException()
+                if (hasValidCacheManifest(cacheDir)) {
+                    validateEntity(decodeCachedDirectory(cacheKey, targetSize, budget))
+                } else null
+            } ?: fileLocks.withLock(cacheKey) {
+                if (cancelled()) throw java.util.concurrent.CancellationException()
+                if (!hasValidCacheManifest(cacheDir)) ByteArrayInputStream(bytes).use { unzip(it, cacheKey, cancelled) }
+                validateEntity(decodeCachedDirectory(cacheKey, targetSize, budget))
             }
-        } catch (error: Exception) { invokeErrorCallback(error, callback, alias) }
-        catch (oom: OutOfMemoryError) { invokeErrorCallback(IOException("SVGA decode allocation failed", oom), callback, alias) }
-    }
-
-    private fun loadValidatedDirectory(cacheKey: String, targetSize: Pair<Int, Int>, budget: DecodeBudget.Scope): SVGAVideoEntity {
-        try {
-            return fileLocks.read(cacheKey) { validateEntity(decodeCachedDirectory(cacheKey, targetSize, budget)) }
         } catch (error: Exception) {
-            if (!isAdmissionFailure(error)) clearCorruptCacheDirectoryIfInvalid(cacheKey, targetSize)
+            if (!isAdmissionFailure(error) && !cancelled()) clearCorruptCacheDirectoryIfInvalid(cacheKey, targetSize)
             throw error
         }
     }

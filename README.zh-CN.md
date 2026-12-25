@@ -15,7 +15,7 @@
 |---|---|
 | Maven Central | `0.1.4`，已发布 P0 + 已有能力；[发布 Workflow](https://github.com/rendonglugit/svga-next/actions/runs/51612214048) |
 | 本工程 main / Demo | `0.1.5-SNAPSHOT`，P1/P2、稳定性修复及中英文 Demo 源码；须通过发布门禁，尚未作为新 Maven 版本发布 |
-| 已验收源码基线 | `0a9a13c`，209 项测试全绿、173 个源码文件审计；[Android CI / APK](https://github.com/rendonglugit/svga-next/actions/runs/51641354509) |
+| 已验收源码基线 | `afee58b`，212 项测试全绿、177 个源码文件审计；[Android CI / APK](https://github.com/rendonglugit/svga-next/actions/runs/51707771611) |
 | 真实设备数据 | 历史 `0.1.3`；未产生 P1/P2 的全新真机对比数据 |
 <!-- SYNC:STATUS:END -->
 
@@ -56,6 +56,7 @@
 | P1 绘制热点复用 | main 源码 | 复用 sprite/matte 索引；防护自定义绘制 clear/重绑与嵌套绘制；按 shape/clip 完整发布 Path。保持全尺寸遮罩。 |
 | P2 前台优先的内存预取 | main 源码 | 每 loader 最多排队 16 个不同预取键、前台同键提升/合并、不强制中断运行中解码；耗时资源清理移出 loader 锁。 |
 | P2 视口与本地诊断 | main 源码 | 宿主设置 viewportVisible、diagnostics 计数及 onFirstFrameDrawn CPU 完成回调；不自动轮询视口、不等于 GPU 呈现、无遥测上传。 |
+| 音频热路径与磁盘淘汰安全 | main 源码 | 共享流进入时注册、最后一条流结束或停止时反注册；排队 URL 缓存命中在键读锁内复查，真实缺失仅回退一次合并下载，ZIP 发布至首次解码受同键保护。 |
 <!-- SYNC:FEATURES:END -->
 
 **音频生命周期：** 有声素材准备前初始化共享音频池。全局 `SVGASoundManager.release()` 是终结当前音频池，不是暂停；先停止并清理 View、释放缓存所有权，再初始化新池并重新准备有声素材。

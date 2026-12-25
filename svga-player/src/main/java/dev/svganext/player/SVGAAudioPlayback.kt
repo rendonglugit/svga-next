@@ -10,6 +10,9 @@ internal class SVGAAudioPlayback(
 ) {
     private val player: StreamPlayer = player ?: EntityStreamPlayer(videoItem, this)
     private var appliedVolumeVersion = Long.MIN_VALUE
+    // Accessed only under the playback monitor. A manager release can remove
+    // this entry first; the old generation cannot be registered into a new pool.
+    private var registeredWithSharedPool = false
     internal interface StreamPlayer {
         fun play(sampleId: Int): Int
         fun stop(streamId: Int)
@@ -68,15 +71,24 @@ internal class SVGAAudioPlayback(
                     val streamId = player.play(sampleId)
                     if (streamId > 0) {
                         streams[audio] = streamId
+                        if (videoItem.usesSharedSoundPool && !registeredWithSharedPool) {
+                            // Native play already registers atomically; the explicit
+                            // transition also supports an injected StreamPlayer.
+                            registeredWithSharedPool = true
+                            SVGASoundManager.registerPlayback(this)
+                        }
                         trace("play", streamId)
                     }
                 }
             }
         }
-        if (videoItem.usesSharedSoundPool && streams.isNotEmpty()) {
-            SVGASoundManager.registerPlayback(this)
-        } else {
+        if (streams.isEmpty()) unregisterIfRegistered()
+    }
+
+    private fun unregisterIfRegistered() {
+        if (registeredWithSharedPool) {
             SVGASoundManager.unregisterPlayback(this)
+            registeredWithSharedPool = false
         }
     }
 
@@ -100,7 +112,7 @@ internal class SVGAAudioPlayback(
         paused = false
         reverse = false
         traversalStart = 0
-        SVGASoundManager.unregisterPlayback(this)
+        unregisterIfRegistered()
     }
 
     @Synchronized

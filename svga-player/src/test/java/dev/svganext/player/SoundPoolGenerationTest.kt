@@ -111,6 +111,62 @@ class SoundPoolGenerationTest {
             replacementPool.actions.toList())
     }
 
+    @Test fun silentPlaybackNeverTakesGlobalSoundPoolLock() {
+        val video = SVGAVideoEntity(MovieEntity.Builder().build(), RuntimeEnvironment.getApplication().cacheDir)
+        val playback = SVGAAudioPlayback(video)
+        try {
+            whileManagerLockHeld {
+                playback.begin(0)
+                repeat(60) { playback.onFrame(it) }
+                playback.stop()
+            }
+        } finally { video.clear() }
+    }
+
+    @Test fun sharedPlaybackRegistersOnlyAtStreamTransitionsAndStillReceivesVolume() {
+        SVGASoundManager.init()
+        val video = video(checkNotNull(SVGASoundManager.captureActivePoolGeneration()))
+        val playback = SVGAAudioPlayback(video)
+        val recording = pool()
+        try {
+            playback.onFrame(0)
+            whileManagerLockHeld {
+                playback.onFrame(1)
+                playback.onFrame(2)
+            }
+            SVGASoundManager.setVolume(0.3f)
+            playback.onFrame(5)
+            // No per-frame unregister after the last sound ends.
+            whileManagerLockHeld {
+                playback.onFrame(6)
+                playback.stop()
+            }
+            SVGASoundManager.setVolume(0.4f)
+            assertEquals(listOf("play:7", "volume:42:0.3", "stop:42"), recording.actions.toList())
+            // Replaying the same drawable must subscribe again.
+            playback.begin(0)
+            playback.onFrame(0)
+            SVGASoundManager.setVolume(0.5f)
+            playback.stop()
+            assertEquals(listOf("play:7", "volume:42:0.3", "stop:42",
+                "play:7", "volume:42:0.5", "stop:42"), recording.actions.toList())
+        } finally { playback.stop(); video.clear() }
+    }
+
+    private fun whileManagerLockHeld(action: () -> Unit) {
+        val lock = SVGASoundManager::class.java.getDeclaredField("lock").apply { isAccessible = true }
+            .get(SVGASoundManager)
+        val worker = Executors.newSingleThreadExecutor()
+        try {
+            synchronized(lock) {
+                worker.submit { action() }.get(5, TimeUnit.SECONDS)
+            }
+        } finally {
+            worker.shutdown()
+            assertTrue(worker.awaitTermination(5, TimeUnit.SECONDS))
+        }
+    }
+
     @Test fun releaseCannotReplacePoolWhileGenerationBoundNativeOperationRuns() {
         SVGASoundManager.init()
         val generation = checkNotNull(SVGASoundManager.captureActivePoolGeneration())

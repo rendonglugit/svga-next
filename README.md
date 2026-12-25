@@ -15,7 +15,7 @@
 |---|---|
 | Maven Central | `0.1.4`, published P0 and existing capabilities; [release workflow](https://github.com/rendonglugit/svga-next/actions/runs/51612214048) |
 | Main / Demo | `0.1.5-SNAPSHOT`, P1/P2, stability fixes and bilingual sample from source; release gated, no new Maven publication |
-| Validated source baseline | `0a9a13c`: 209 passing tests / 173 audited source files; [Android CI / APK](https://github.com/rendonglugit/svga-next/actions/runs/51641354509) |
+| Validated source baseline | `afee58b`: 212 passing tests / 177 audited source files; [Android CI / APK](https://github.com/rendonglugit/svga-next/actions/runs/51707771611) |
 | Real-device evidence | Historical `0.1.3`; no new P1/P2 device comparison |
 <!-- SYNC:STATUS:END -->
 
@@ -43,6 +43,7 @@ It uses an independent `dev.svganext.*` namespace so it can run side-by-side wit
 | P1 renderer scratch reuse | main source | Reusable sprite/matte slots; guarded custom draw clear/rebind and nested draw; fully published per-shape/clip Paths. Full matte bounds retained. |
 | P2 foreground-first memory prefetch | main source | Up to 16 distinct speculative keys per loader, exact-key foreground promotion/merging, no interruption of running decode; retirement outside loader lock. |
 | P2 viewport and local diagnostics | main source | Host-set viewportVisible, diagnostics counters and onFirstFrameDrawn CPU completion; not automatic viewport polling, GPU presentation or uploaded telemetry. |
+| Audio hot path and cache eviction safety | main source | Register shared streams on entry and unregister on last stream/stop; recheck queued URL cache hits under the keyed read lock, coalesce one genuine-miss fallback, and protect ZIP publication through its first decode. |
 <!-- SYNC:FEATURES:END -->
 
 **Audio lifecycle:** initialize the shared pool before preparing audio assets. Global `SVGASoundManager.release()` is a teardown operation, not a pause: stop/clear views and release their cache owners first, then re-prepare assets after reinitializing.
