@@ -35,6 +35,37 @@ def digest():
         h.update(raw + b"\0" + hashlib.sha256((ROOT / path).read_bytes()).digest())
     return h.hexdigest()
 
+# Narrow, maintainer-authorized v0.1.5 exception. The immutable historical
+# evidence is for the snapshot, not for the final signed distribution.
+# No other version or runtime/Gradle change may use this exception.
+EXCEPTION_MODE = "maintainer_snapshot_equivalence_0.1.5"
+SNAPSHOT_SOURCE = "aec6e120020797a11587e34e3db82e102f04adc90dad31560ecb681eb6b328bc"
+SNAPSHOT_RUNTIME = "fe7f595e3d322c2d37fce3d60f43736ead4b253f75a417463f99bdb0e6551674"
+SNAPSHOT_APP = "506fa13cd86423fcd196ea249f0b6ec084aa8866bfdd3b65e33618548c9d4db9"
+SNAPSHOT_TEST = "605492c37b0826ba03e4b73891369bf1052df4e0683ad272969fbcf869605c06"
+PARTIAL_CHECKS = frozenset(("rendering_and_dynamic_slots", "audio_lifecycle", "list_stress_and_no_crash",
+                           "same_quality_comparison", "memory_recovery"))
+
+
+def runtime_equivalence_digest(root):
+    """Pin executable source and Gradle inputs; normalize ONLY the version literal."""
+    tracked = subprocess.check_output(["git", "ls-files", "-z"], cwd=root).split(b"\0")
+    included = ("build.gradle.kts", "settings.gradle.kts", "gradle.properties",
+                "gradlew", "gradlew.bat", "LICENSE", "NOTICE")
+    h = hashlib.sha256()
+    for raw in sorted(filter(None, tracked)):
+        path = raw.decode("utf-8")
+        if path not in included and not path.startswith(MODULES + ("gradle/",)):
+            continue
+        content = (root / path).read_bytes()
+        if path == "build.gradle.kts":
+            content, count = re.subn(rb'(?m)^(\s*version = ")0\.1\.5(?:-SNAPSHOT)?("$)',
+                                      rb'\g<1>0.1.5\g<2>', content)
+            require(count == 1, "Unexpected version literal for 0.1.5 equivalence")
+        h.update(raw + b"\0" + hashlib.sha256(content).digest())
+    return h.hexdigest()
+
+
 def require(condition, message):
     if not condition:
         raise ValueError(message)
@@ -97,6 +128,21 @@ def validate(data, expected_version, source_digest, root=ROOT):
     require(data.get("version") == expected_version, "Evidence version does not match candidate")
     require(data.get("source_sha256") == source_digest, "Evidence belongs to a different source tree")
     require(data.get("unresolved_findings") == [], "Known findings remain unresolved")
+    mode = data.get("acceptance_mode", "versioned_physical")
+    require(mode in ("versioned_physical", EXCEPTION_MODE), "Unknown acceptance mode")
+    exception = mode == EXCEPTION_MODE
+    device_source_digest = source_digest
+    if exception:
+        require(expected_version == "0.1.5", "Snapshot exception is limited to 0.1.5")
+        require(data.get("snapshot_source_sha256") == SNAPSHOT_SOURCE and
+                data.get("runtime_equivalence_sha256") == SNAPSHOT_RUNTIME and
+                runtime_equivalence_digest(root) == SNAPSHOT_RUNTIME,
+                "0.1.5 snapshot runtime equivalence failed")
+        require(data.get("app_apk_sha256") == SNAPSHOT_APP and data.get("test_apk_sha256") == SNAPSHOT_TEST,
+                "Snapshot exception must retain original tested APK digests")
+        require(data.get("partial_checks_accepted") == sorted(PARTIAL_CHECKS),
+                "Partial physical checks must be disclosed, not marked passed")
+        device_source_digest = SNAPSHOT_SOURCE
     review_path = tracked_evidence(data.get("review_report"), root, "follow-up review")
     require(is_sha256(data.get("app_apk_sha256")) and is_sha256(data.get("test_apk_sha256")),
             "Missing candidate app/test APK SHA-256")
@@ -113,7 +159,7 @@ def validate(data, expected_version, source_digest, root=ROOT):
         model, api, report = device.get("model"), device.get("api"), device.get("report")
         require(isinstance(model, str) and bool(model.strip()), "Missing device model")
         require(type(api) is int and api >= 21, "Invalid device API")
-        require(device.get("source_sha256") == source_digest, f"{model}: tested a different source")
+        require(device.get("source_sha256") == device_source_digest, f"{model}: tested a different source")
         require(device.get("app_apk_sha256") == data["app_apk_sha256"] and
                 device.get("test_apk_sha256") == data["test_apk_sha256"], f"{model}: tested different app/test APKs")
         report_path = tracked_evidence(report, root, f"{model} device report")
@@ -126,14 +172,18 @@ def validate(data, expected_version, source_digest, root=ROOT):
         reports.add(report_path)
         xml_reports.add(xml_path)
         xml_hashes.add(xml_sha)
-        validate_smoke_reports([xml_path])
+        validate_smoke_reports([xml_path], require_demo=exception)
         require(device.get("instrumentation_passed") is True, "Instrumented smoke has not passed")
         checks = device.get("checks")
         require(isinstance(checks, dict), f"{model}: missing checks")
         for check in CHECKS:
-            require(checks.get(check) == "pass", f"{model}: missing passing {check}")
+            expected = "partial" if exception and check in PARTIAL_CHECKS else "pass"
+            require(checks.get(check) == expected, f"{model}: missing documented {check}={expected}")
         apis.add(api)
         models.add(model.strip().casefold())
+    if exception:
+        require(models == {"pixel 8", "m2006c3mg"} and apis == {29, 37} and len(devices) == 2,
+                "0.1.5 exception requires the two full-suite snapshot devices")
     require(len(models) >= 2 and min(apis) <= 30 and max(apis) >= 31,
             "Use two distinct physical models spanning API <=30 and API >=31")
 
@@ -157,7 +207,10 @@ def main():
         marker = subprocess.check_output(["git", "ls-files", "--stage", "-z", "--", EVIDENCE.name], cwd=ROOT)
         require(re.fullmatch(rb"100(?:644|755) [0-9a-f]+ 0\trelease-evidence\.json\x00", marker) is not None,
                 "Acceptance record release-evidence.json must be a tracked regular file")
-        validate(json.loads(EVIDENCE.read_text()), version, fingerprint)
+        data = json.loads(EVIDENCE.read_text())
+        validate(data, version, fingerprint)
+        if data.get("acceptance_mode") == EXCEPTION_MODE:
+            print("Maintainer-authorized 0.1.5 snapshot equivalence; partial physical checks, final APK not physically retested.")
     except (ValueError, TypeError, AttributeError, KeyError, OSError) as error:
         raise SystemExit(f"Release blocked: {error}") from error
     print(f"Release evidence matches {version} / {fingerprint}")

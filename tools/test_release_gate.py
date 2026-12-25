@@ -7,7 +7,9 @@ from pathlib import Path
 from xml.etree import ElementTree as ET
 
 from device_smoke_report import SMOKE_CLASS, SMOKE_TESTS, DEMO_CLASS, DEMO_TESTS, validate_smoke_reports
-from release_gate import CHECKS, validate
+from release_gate import (CHECKS, EXCEPTION_MODE, PARTIAL_CHECKS, SNAPSHOT_SOURCE, SNAPSHOT_RUNTIME,
+                          SNAPSHOT_APP, SNAPSHOT_TEST, validate, runtime_equivalence_digest)
+from unittest.mock import patch
 
 SOURCE = "a" * 64
 APP_APK = "b" * 64
@@ -125,6 +127,65 @@ class GateTest(unittest.TestCase):
             data["physical_devices"][0]["instrumentation_xml"] = self.reference("bad.xml", smoke_xml("bad", **kw))
             with self.assertRaises(ValueError):
                 self.check(data)
+
+    def exception_evidence(self):
+        data = self.evidence()
+        data.update(acceptance_mode=EXCEPTION_MODE, snapshot_source_sha256=SNAPSHOT_SOURCE,
+                    runtime_equivalence_sha256=SNAPSHOT_RUNTIME,
+                    partial_checks_accepted=sorted(PARTIAL_CHECKS),
+                    app_apk_sha256=SNAPSHOT_APP, test_apk_sha256=SNAPSHOT_TEST)
+        for dev, model, api in zip(data["physical_devices"], ("M2006C3MG", "Pixel 8"), (29, 37)):
+            root = ET.fromstring(smoke_xml(model))
+            for name in sorted(DEMO_TESTS):
+                ET.SubElement(root, "testcase", classname=DEMO_CLASS, name=name)
+            root.set("tests", str(len(root)))
+            dev.update(model=model, api=api, source_sha256=SNAPSHOT_SOURCE,
+                       app_apk_sha256=SNAPSHOT_APP, test_apk_sha256=SNAPSHOT_TEST,
+                       instrumentation_xml=self.reference(f"{model}.xml", ET.tostring(root)),
+                       checks={name: "partial" if name in PARTIAL_CHECKS else "pass" for name in CHECKS})
+        return data
+
+    def test_015_exception_does_not_supply_final_apk_or_full_manual_pass(self):
+        with patch("release_gate.runtime_equivalence_digest", return_value=SNAPSHOT_RUNTIME):
+            self.check(self.exception_evidence())
+            for field, value in (("partial_checks_accepted", []), ("snapshot_source_sha256", SOURCE),
+                                 ("app_apk_sha256", APP_APK), ("runtime_equivalence_sha256", SOURCE)):
+                data = self.exception_evidence()
+                data[field] = value
+                with self.assertRaises(ValueError):
+                    self.check(data)
+            data = self.exception_evidence()
+            data["version"] = "0.1.6"
+            with self.assertRaises(ValueError):
+                self.check(data, "0.1.6")
+            data = self.exception_evidence()
+            data["physical_devices"][0]["checks"]["audio_lifecycle"] = "pass"
+            with self.assertRaises(ValueError):
+                self.check(data)
+            data = self.exception_evidence()
+            data["physical_devices"][0]["instrumentation_xml"] = self.reference("short.xml", smoke_xml("short"))
+            with self.assertRaises(ValueError):
+                self.check(data)
+            data = self.exception_evidence()
+            data["acceptance_mode"] = "versioned_physical"
+            with self.assertRaises(ValueError):
+                self.check(data)
+        with patch("release_gate.runtime_equivalence_digest", return_value=SOURCE):
+            with self.assertRaises(ValueError):
+                self.check(self.exception_evidence())
+
+    def test_runtime_projection_only_normalizes_version_not_runtime_edits(self):
+        gradle = self.root / "build.gradle.kts"
+        gradle.write_text('allprojects {\n    version = "0.1.5-SNAPSHOT"\n}\n')
+        runtime = self.root / "svga-player" / "sample.kt"
+        runtime.parent.mkdir()
+        runtime.write_text("class A")
+        subprocess.run(["git", "add", "build.gradle.kts", "svga-player/sample.kt"], cwd=self.root, check=True)
+        before = runtime_equivalence_digest(self.root)
+        gradle.write_text(gradle.read_text().replace("0.1.5-SNAPSHOT", "0.1.5"))
+        self.assertEqual(before, runtime_equivalence_digest(self.root))
+        runtime.write_text("class B")
+        self.assertNotEqual(before, runtime_equivalence_digest(self.root))
 
     def test_observed_xml_counts_and_statuses(self):
         ref = self.reference("smoke.xml", smoke_xml("device"))

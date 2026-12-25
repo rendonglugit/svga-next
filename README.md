@@ -16,7 +16,7 @@
 | Maven Central | `0.1.4`, published P0 and existing capabilities; [release workflow](https://github.com/rendonglugit/svga-next/actions/runs/51612214048) |
 | Main / Demo | `0.1.5`, P1/P2, stability fixes and bilingual sample; release candidate, not published on Central |
 | Validated source baseline | `db22a12`: 220 passing tests / 177 audited source files; [Android CI / APK](https://github.com/rendonglugit/svga-next/actions/runs/51711509020) |
-| Real-device evidence | Pixel 8 API 37 and Redmi 9C API 29: 10/10 each; vivo API 35: six targeted tests. Pre-release source, not the final versioned APK. [Evidence](docs/STABILITY-2026-12-25.md) |
+| Real-device evidence | Pixel 8/API 37 and Redmi 9C/API 29: 10/10 each; vivo/API 35: six targeted tests. Snapshot evidence, not final APK; see the 0.1.5-only maintainer exception. [Evidence](docs/STABILITY-2026-12-25.md) |
 <!-- SYNC:STATUS:END -->
 
 **Release policy:** candidate source is not a release until the [stability gate](docs/RELEASE-STABILITY.md) passes; emulator smoke and JVM tests do not certify physical GPU/audio behavior.
@@ -24,7 +24,7 @@
 ---
 
 > Release 0.1.4 includes P0 reliability hardening and optional SMALL/MEDIUM decode tiers. Available on [Maven Central](https://central.sonatype.com/artifact/io.github.rendonglugit/svga-compat/0.1.4). The historical 0.1.3 benchmark results are unchanged. See [P0 validation and limits](docs/P0-RELIABILITY.md).
-> **Main (0.1.5 candidate, not published) is ahead of Maven 0.1.4:** P1 renderer scratch reuse, P2 opt-in foreground/speculative scheduling and local diagnostics, and the redesigned sample workbench are [unreleased source changes](docs/P1-P2.md). New pre-release device evidence is linked below; the final versioned APK still needs acceptance.
+> **Main (0.1.5 candidate, not published) is ahead of Maven 0.1.4:** P1 renderer scratch reuse, P2 opt-in foreground/speculative scheduling and local diagnostics, and the redesigned sample workbench are [unreleased source changes](docs/P1-P2.md). New pre-release device evidence is linked below; the final versioned APK is not physically retested under the [0.1.5-only exception](docs/release-evidence/2026-12-25/0.1.5-maintainer-review.md).
 
 **SVGA-Next** is an independently maintained, modern Android SVGA playback and resource management library. Its rendering engine is refactored from the Apache-2.0 official `SVGAPlayer-Android` (`662d0dc`), while the resource management layer is built from scratch with explicit reference-counted ownership (`ResourceLease`), byte-sized LRU caching (`ByteSizedCache`), in-flight request coalescing, and lifecycle-aware view binding (`ManagedSvgaImageView`).
 

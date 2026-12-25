@@ -1,0 +1,77 @@
+{
+  "version": "0.1.5",
+  "source_sha256": "989280995fc22b7f3f7a2ac184c99cdde8b3cecb3c355e9060f2fb2655741360",
+  "unresolved_findings": [],
+  "acceptance_mode": "maintainer_snapshot_equivalence_0.1.5",
+  "snapshot_source_sha256": "aec6e120020797a11587e34e3db82e102f04adc90dad31560ecb681eb6b328bc",
+  "runtime_equivalence_sha256": "fe7f595e3d322c2d37fce3d60f43736ead4b253f75a417463f99bdb0e6551674",
+  "partial_checks_accepted": [
+    "audio_lifecycle",
+    "list_stress_and_no_crash",
+    "memory_recovery",
+    "rendering_and_dynamic_slots",
+    "same_quality_comparison"
+  ],
+  "review_report": {
+    "path": "docs/release-evidence/2026-12-25/0.1.5-maintainer-review.md",
+    "sha256": "fbbb18240346186f9bf69341f60882ba7b1f8d20e6f04868a7a530fee744aa31"
+  },
+  "app_apk_sha256": "506fa13cd86423fcd196ea249f0b6ec084aa8866bfdd3b65e33618548c9d4db9",
+  "test_apk_sha256": "605492c37b0826ba03e4b73891369bf1052df4e0683ad272969fbcf869605c06",
+  "physical_devices": [
+    {
+      "physical": true,
+      "model": "M2006C3MG",
+      "api": 29,
+      "source_sha256": "aec6e120020797a11587e34e3db82e102f04adc90dad31560ecb681eb6b328bc",
+      "app_apk_sha256": "506fa13cd86423fcd196ea249f0b6ec084aa8866bfdd3b65e33618548c9d4db9",
+      "test_apk_sha256": "605492c37b0826ba03e4b73891369bf1052df4e0683ad272969fbcf869605c06",
+      "report": {
+        "path": "docs/release-evidence/2026-12-25/m2006c3mg-api29-report.md",
+        "sha256": "84d0f9724c4956da6306d4b926620e53a52330f9019008ee7029844c855b71b9"
+      },
+      "instrumentation_xml": {
+        "path": "docs/release-evidence/2026-12-25/TEST-M2006C3MG-10-sample.xml",
+        "sha256": "33f64dde9a173ea15ef6bd2d862da4431f2afcbf1c9094efc61517812dd09134"
+      },
+      "instrumentation_passed": true,
+      "checks": {
+        "rendering_and_dynamic_slots": "partial",
+        "reentrant_clear_and_rebind": "pass",
+        "lease_eviction_and_recycling": "pass",
+        "foreground_prefetch_and_cancellation": "pass",
+        "audio_lifecycle": "partial",
+        "list_stress_and_no_crash": "partial",
+        "same_quality_comparison": "partial",
+        "memory_recovery": "partial"
+      }
+    },
+    {
+      "physical": true,
+      "model": "Pixel 8",
+      "api": 37,
+      "source_sha256": "aec6e120020797a11587e34e3db82e102f04adc90dad31560ecb681eb6b328bc",
+      "app_apk_sha256": "506fa13cd86423fcd196ea249f0b6ec084aa8866bfdd3b65e33618548c9d4db9",
+      "test_apk_sha256": "605492c37b0826ba03e4b73891369bf1052df4e0683ad272969fbcf869605c06",
+      "report": {
+        "path": "docs/release-evidence/2026-12-25/pixel8-api37-report.md",
+        "sha256": "caa6fc6051866623623738619e010e866c9e4afb5034aec4928704b2d5243afd"
+      },
+      "instrumentation_xml": {
+        "path": "docs/release-evidence/2026-12-25/TEST-Pixel_8-17-sample.xml",
+        "sha256": "c04d97046a3b77dfbc23eeced92adc1c199e16efd370b5b55ab44084a1f185b5"
+      },
+      "instrumentation_passed": true,
+      "checks": {
+        "rendering_and_dynamic_slots": "partial",
+        "reentrant_clear_and_rebind": "pass",
+        "lease_eviction_and_recycling": "pass",
+        "foreground_prefetch_and_cancellation": "pass",
+        "audio_lifecycle": "partial",
+        "list_stress_and_no_crash": "partial",
+        "same_quality_comparison": "partial",
+        "memory_recovery": "partial"
+      }
+    }
+  ]
+}

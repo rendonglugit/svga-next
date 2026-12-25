@@ -16,7 +16,7 @@
 | Maven Central | `0.1.4`，已发布 P0 + 已有能力；[发布 Workflow](https://github.com/rendonglugit/svga-next/actions/runs/51612214048) |
 | 本工程 main / Demo | `0.1.5`，P1/P2、稳定性修复与双语 Demo；发布候选，尚未发布到 Central |
 | 已验收源码基线 | `db22a12`，220 项测试全绿、177 个源码文件审计；[Android CI / APK](https://github.com/rendonglugit/svga-next/actions/runs/51711509020) |
-| 真实设备数据 | Pixel 8 API 37 与 Redmi 9C API 29 各 10/10；vivo API 35 六项定向用例。为发布前源码验证，非最终版本 APK。 [证据](docs/STABILITY-2026-12-25.md) |
+| 真实设备数据 | Pixel 8/API 37 与 Redmi 9C/API 29 各 10/10；vivo/API 35 六项定向用例。快照证据非最终 APK；见 0.1.5 单次例外。 [证据](docs/STABILITY-2026-12-25.md) |
 <!-- SYNC:STATUS:END -->
 
 **发布策略：** 已知问题修复不等于百分百无缺陷。候选源码仅在[稳定性发布门禁](docs/RELEASE-STABILITY.md)通过后才正式发布；模拟器和 JVM 测试不能替代真实设备 GPU/音频验收。
@@ -24,7 +24,7 @@
 ---
 
 > 0.1.4 包含 P0 稳定性修复与可选 SMALL/MEDIUM 采样档，已正式发布到 [Maven Central](https://central.sonatype.com/artifact/io.github.rendonglugit/svga-compat/0.1.4)。原始 0.1.3 基准记录保持不变。详见 [P0 修复及验收边界](docs/P0-RELIABILITY.md)。
-> **main（0.1.5 发布候选，未发布）领先于 Maven 0.1.4：** P1 渲染热点复用、P2 可选前台优先/预取调度及本地诊断、Demo 工作台均为[尚未发布的源码改动](docs/P1-P2.md)，新增三台真机证据见下文；最终版本化 APK 仍须验收。
+> **main（0.1.5 发布候选，未发布）领先于 Maven 0.1.4：** P1 渲染热点复用、P2 可选前台优先/预取调度及本地诊断、Demo 工作台均为[尚未发布的源码改动](docs/P1-P2.md)，新增三台真机证据见下文；最终 APK 未重新真机测试，见 [0.1.5 单次例外](docs/release-evidence/2026-12-25/0.1.5-maintainer-review.md)。
 
 播放内核基于 Apache-2.0 官方 `SVGAPlayer-Android`（`662d0dc`）深度重构；资源管理层独立实现共享引用租约（`ResourceLease`）、按字节计量的 LRU 缓存（`ByteSizedCache`）、并发请求合并（Request Coalescing）及 View 生命周期安全绑定（`ManagedSvgaImageView`）。
 
@@ -39,7 +39,7 @@
 
 ### 最新发布前数据（db22a12 / 0.1.5-SNAPSHOT）
 
-Pixel 8、Redmi 9C 各 10/10，vivo 六项定向测试通过。30 秒 Next 列表成功加载分别为 1187、1238、1187 次（Pixel / vivo / Redmi），零报告失败；绑定至首个 CPU draw P95 分别为 19.56、19.57、56.71 ms。并非 FPS 或同调度策略性能倍数。此数据来自发布前源码，最终版本化包尚待验收。
+Pixel 8、Redmi 9C 各 10/10，vivo 六项定向测试通过。30 秒 Next 列表成功加载分别为 1187、1238、1187 次（Pixel / vivo / Redmi），零报告失败；绑定至首个 CPU draw P95 分别为 19.56、19.57、56.71 ms。并非 FPS 或同调度策略性能倍数。此数据来自发布前源码，最终版本化包未重新真机测试，详见单次发布例外。
 
 | Pixel 8，heartbeat.svga | Next | 官方 | 官方+缓存 |
 |---|---:|---:|---:|
