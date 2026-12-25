@@ -1,0 +1,18 @@
+<?xml version='1.0' encoding='UTF-8' ?>
+<testsuite name="dev.svganext.sample.DemoJourneyTest" tests="10" failures="0" errors="0" skipped="0" time="143.528" timestamp="2026-12-25T04:04:21" hostname="localhost">
+  <properties>
+    <property name="device" value="M2006C3MG - 10" />
+    <property name="flavor" value="" />
+    <property name="project" value=":sample" />
+  </properties>
+  <testcase name="threeEngineBenchmarkProducesFreshReport" classname="dev.svganext.sample.DemoJourneyTest" time="30.832" />
+  <testcase name="dynamicTemplateEditsAndTwoViewIsolation" classname="dev.svganext.sample.DemoJourneyTest" time="2.525" />
+  <testcase name="profilerNormalFullscreenAndDownsample" classname="dev.svganext.sample.DemoJourneyTest" time="4.356" />
+  <testcase name="runtimeLabColdWarmPromotionViewportAndCancellation" classname="dev.svganext.sample.DemoJourneyTest" time="2.634" />
+  <testcase name="workbenchLanguageAndNavigation" classname="dev.svganext.sample.DemoJourneyTest" time="2.185" />
+  <testcase name="compatSafeClearAndFrameExtraction" classname="dev.svganext.sample.DemoJourneyTest" time="2.553" />
+  <testcase name="threeEngineListStress" classname="dev.svganext.sample.DemoJourneyTest" time="93.835" />
+  <testcase name="nativeCanvasCallbackClearAbortsSecondLayerAndRestoresCanvas" classname="dev.svganext.sample.DeviceStabilityTest" time="0.037" />
+  <testcase name="preparedAssetCoalescesAndRetainedLeasesSurviveEviction" classname="dev.svganext.sample.DeviceStabilityTest" time="0.061" />
+  <testcase name="actualAttachedViewsRebindAndReleaseIndependently" classname="dev.svganext.sample.DeviceStabilityTest" time="1.254" />
+</testsuite>
