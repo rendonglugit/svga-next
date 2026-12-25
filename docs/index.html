@@ -245,8 +245,8 @@
       <span class="zh">独立命名空间 &amp; 存量兼容迁移</span>
     </div>
     <h1>
-      <span class="en">Resource-Safe, Lifecycle-Aware SVGA Playback for Modern Android</span>
-      <span class="zh">面向现代 Android 的高性能、生命周期感知 SVGA 播放内核</span>
+      <span class="en">Resource-safe SVGA playback for high-frequency Android animations</span>
+      <span class="zh">面向 Android 高频动效的资源安全播放运行时</span>
     </h1>
     <p>
       <span class="en">Refactored from official SVGAPlayer-Android (662d0dc) with reference-counted ResourceLease ownership, byte-sized LRU caching, request coalescing, matte bitmap reuse, and drop-in svga-compat migration.</span>
@@ -255,9 +255,10 @@
 <!-- SYNC:STATUS:BEGIN -->
     <div class="release-strip">
       <div><span class="status-tag">Maven Central</span> <strong>0.1.4</strong><p><span class="en">Published P0 and prior capabilities.</span><span class="zh">正式发布 P0 与已有能力。</span></p></div>
-      <div><span class="status-tag">main / Demo</span> <strong>0.1.5-SNAPSHOT</strong><p><span class="en">P1/P2, stability fixes and bilingual sample; release gated.</span><span class="zh">P1/P2、稳定性修复和中英文 Demo；发布门禁未通过。</span></p></div>
+      <div><span class="status-tag">main / Demo</span> <strong>0.1.5</strong><p><span class="en">Release candidate; not published on Central.</span><span class="zh">发布候选，尚未发布至 Central。</span></p></div>
       <div><span class="status-tag"><span class="en">Verified baseline</span><span class="zh">验收基线</span></span> <strong>db22a12</strong><p><span class="en">220 tests passed; 177 audited files.</span><span class="zh">220 项测试通过；177 个文件审计。</span> <a href="https://github.com/rendonglugit/svga-next/actions/runs/51711509020"><span class="en">Build artifacts</span><span class="zh">构建产物</span></a></p></div>
     </div>
+    <p class="section-sub"><span class="en">Pixel 8 API 37 and Redmi 9C API 29: 10/10 each; vivo API 35: six targeted tests. Pre-release source, not the final versioned APK.</span><span class="zh">Pixel 8 API 37 与 Redmi 9C API 29 各 10/10；vivo API 35 六项定向用例。为发布前源码验证，非最终版本 APK。</span> <a href="https://github.com/rendonglugit/svga-next/blob/main/docs/STABILITY-2026-12-25.md"><span class="en">Device evidence</span><span class="zh">真机证据</span></a></p>
     <p class="section-sub"><span class="en">Android API 21+ · compileSdk 35 · Kotlin 2.1.0</span><span class="zh">Android API 21+ · compileSdk 35 · Kotlin 2.1.0</span></p>
 <!-- SYNC:STATUS:END -->
     <div class="hero-actions">
@@ -273,17 +274,17 @@
 
     <div class="stats-grid">
       <div class="stat-card">
-        <div class="stat-val green">0.048 – 0.166 ms</div>
+        <div class="stat-val green">0.068 ms</div>
         <div class="stat-label">
-          <span class="en">Historical v0.1.3 reload median via ResourceLease cache hit (vs 21.5 – 712.8 ms upstream)</span>
-          <span class="zh">历史 v0.1.3 缓存命中重加载中位耗时（官方原版为 21.5 – 712.8 ms）</span>
+          <span class="en">Pixel 8 pre-release repeat-load median with cache hit; official+cache 0.028 ms; uncached 680.93 ms</span>
+          <span class="zh">Pixel 8 发布前缓存命中中位耗时；官方+缓存 0.028 ms，未缓存 680.93 ms</span>
         </div>
       </div>
       <div class="stat-card">
-        <div class="stat-val cyan">+1.70 MiB</div>
+        <div class="stat-val cyan">3 devices</div>
         <div class="stat-label">
-          <span class="en">Historical v0.1.3 matte PSS delta over 3s (vs +27.35 MiB upstream)</span>
-          <span class="zh">历史 v0.1.3 遮罩 3 秒 PSS 增量（官方 +27.35 MiB，非泄漏证明）</span>
+          <span class="en">Pre-release physical API 29 / 35 / 37 tests; two full 10-case suites and six targeted cases</span>
+          <span class="zh">发布前 API 29 / 35 / 37 真机，两套完整 10 项及六项定向测试</span>
         </div>
       </div>
       <div class="stat-card">
@@ -372,6 +373,19 @@
     </section>
 
     <section id="benchmarks">
+      <h2 class="section-title"><span class="en">Current pre-release device evidence</span><span class="zh">最新发布前真机证据</span></h2>
+      <p class="section-sub"><span class="en">Source db22a12 (0.1.5-SNAPSHOT): Pixel 8 and Redmi 9C passed 10/10 each; vivo passed six targeted cases. The final versioned candidate still requires acceptance.</span><span class="zh">源码 db22a12（0.1.5-SNAPSHOT）：Pixel 8 与 Redmi 9C 各 10/10，vivo 六项定向测试通过。最终版本化候选仍需验收。</span></p>
+      <div class="table-wrap"><table>
+        <thead><tr><th><span class="en">Next 30s list</span><span class="zh">Next 30 秒列表</span></th><th><span class="en">Ready / failed</span><span class="zh">成功 / 失败</span></th><th><span class="en">First CPU draw P95/P99</span><span class="zh">首个 CPU draw P95/P99</span></th></tr></thead>
+        <tbody><tr><td>Pixel 8 / API 37</td><td>1187 / 0</td><td>19.56 / 20.90 ms</td></tr><tr><td>vivo V2445A / API 35</td><td>1238 / 0</td><td>19.57 / 20.45 ms</td></tr><tr><td>Redmi 9C / API 29</td><td>1187 / 0</td><td>56.71 / 66.99 ms</td></tr></tbody>
+      </table></div>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Pixel 8 · heartbeat.svga</th><th>Next</th><th><span class="en">Official</span><span class="zh">官方</span></th><th><span class="en">Official + cache</span><span class="zh">官方+缓存</span></th></tr></thead>
+        <tbody><tr><td><span class="en">Warmed decode median</span><span class="zh">预热解析中位数</span></td><td>583.44 ms</td><td>657.53 ms</td><td>702.76 ms</td></tr><tr><td><span class="en">Repeat median (ORIGINAL)</span><span class="zh">重复加载中位数（ORIGINAL）</span></td><td>0.068 ms</td><td>680.93 ms</td><td>0.028 ms</td></tr><tr><td>CPU onDraw P95/P99</td><td>0.408 / 1.485 ms</td><td>0.567 / 0.856 ms</td><td>0.819 / 2.609 ms</td></tr><tr><td><span class="en">Bitmap + encoded bytes (estimate)</span><span class="zh">位图与编码字节估算</span></td><td>138,128</td><td>452,963</td><td>452,963</td></tr></tbody>
+      </table></div>
+      <p class="section-sub"><span class="en">Profileable build, identical asset bytes, 480×270, one warmup and five samples, 3s playback. Both cache arms hit 5/5; draw rate about 30/s for all. An official cache can be faster on a hit. CPU draw is not GPU presentation; bytes are not process memory; list ready counts do not establish comparative throughput.</span><span class="zh">同素材 SHA、480×270、profileable 包、预热一次、五轮采样、播放 3 秒。两缓存组均 5/5 命中，绘制次数均约 30/s。官方缓存命中可以更快；CPU draw 非 GPU 呈现，资源估算非进程内存，列表成功次数不等于同条件吞吐。</span></p>
+      <p><a href="https://github.com/rendonglugit/svga-next/blob/main/docs/STABILITY-2026-12-25.md"><span class="en">Full physical acceptance report</span><span class="zh">完整真机验收</span></a> · <a href="https://github.com/rendonglugit/svga-next/blob/main/docs/release-evidence/2026-12-25/pixel8-api37-benchmark.json"><span class="en">Raw benchmark JSON</span><span class="zh">原始跑分 JSON</span></a></p>
+
       <h2 class="section-title">
         <span class="en">Pixel 8 (API 37) Benchmarks — v0.1.3</span>
         <span class="zh">Pixel 8 (API 37) 实测对比 — v0.1.3</span>
@@ -537,7 +551,7 @@ svgaView.bind(MainApplication.svgaLoader, SvgaRequest(SvgaSource.Asset("dynamic_
 ./gradlew :svga-core:publishToMavenLocal :svga-player:publishToMavenLocal :svga-runtime:publishToMavenLocal :svga-compat:publishToMavenLocal
 
 // Consuming app: add mavenLocal() before mavenCentral()
-implementation(&quot;io.github.rendonglugit:svga-runtime:0.1.5-SNAPSHOT&quot;)
+implementation(&quot;io.github.rendonglugit:svga-runtime:0.1.5&quot;)
 
 // Source-only APIs: opt-in preparation and visibility; do not use with 0.1.4
 val pending = loader.prefetch(request)

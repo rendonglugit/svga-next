@@ -9,26 +9,46 @@
 </p>
 
 <!-- SYNC:STATUS:BEGIN -->
-[![Maven Central 0.1.4](https://img.shields.io/badge/Maven%20Central-0.1.4-blue.svg)](https://central.sonatype.com/artifact/io.github.rendonglugit/svga-compat/0.1.4) ![main 0.1.5-SNAPSHOT](https://img.shields.io/badge/main-0.1.5--SNAPSHOT-teal.svg) ![Apache 2.0](https://img.shields.io/badge/license-Apache--2.0-green.svg) ![Android API 21+](https://img.shields.io/badge/Android-API%2021%2B-green.svg) ![Kotlin 2.1.0](https://img.shields.io/badge/Kotlin-2.1.0-purple.svg)
+[![Maven Central 0.1.4](https://img.shields.io/badge/Maven%20Central-0.1.4-blue.svg)](https://central.sonatype.com/artifact/io.github.rendonglugit/svga-compat/0.1.4) ![main 0.1.5](https://img.shields.io/badge/main-0.1.5-teal.svg) ![Apache 2.0](https://img.shields.io/badge/license-Apache--2.0-green.svg) ![Android API 21+](https://img.shields.io/badge/Android-API%2021%2B-green.svg) ![Kotlin 2.1.0](https://img.shields.io/badge/Kotlin-2.1.0-purple.svg)
 
 | Status | Version and scope |
 |---|---|
 | Maven Central | `0.1.4`, published P0 and existing capabilities; [release workflow](https://github.com/rendonglugit/svga-next/actions/runs/51612214048) |
-| Main / Demo | `0.1.5-SNAPSHOT`, P1/P2, stability fixes and bilingual sample from source; release gated, no new Maven publication |
+| Main / Demo | `0.1.5`, P1/P2, stability fixes and bilingual sample; release candidate, not published on Central |
 | Validated source baseline | `db22a12`: 220 passing tests / 177 audited source files; [Android CI / APK](https://github.com/rendonglugit/svga-next/actions/runs/51711509020) |
-| Real-device evidence | Historical `0.1.3`; no new P1/P2 device comparison |
+| Real-device evidence | Pixel 8 API 37 and Redmi 9C API 29: 10/10 each; vivo API 35: six targeted tests. Pre-release source, not the final versioned APK. [Evidence](docs/STABILITY-2026-12-25.md) |
 <!-- SYNC:STATUS:END -->
 
-**Release policy:** source changes remain SNAPSHOT until the [stability gate](docs/RELEASE-STABILITY.md) passes; emulator smoke and JVM tests do not certify physical GPU/audio behavior.
+**Release policy:** candidate source is not a release until the [stability gate](docs/RELEASE-STABILITY.md) passes; emulator smoke and JVM tests do not certify physical GPU/audio behavior.
 
 ---
 
 > Release 0.1.4 includes P0 reliability hardening and optional SMALL/MEDIUM decode tiers. Available on [Maven Central](https://central.sonatype.com/artifact/io.github.rendonglugit/svga-compat/0.1.4). The historical 0.1.3 benchmark results are unchanged. See [P0 validation and limits](docs/P0-RELIABILITY.md).
-> **Main (0.1.5-SNAPSHOT) is ahead of Maven 0.1.4:** P1 renderer scratch reuse, P2 opt-in foreground/speculative scheduling and local diagnostics, and the redesigned sample workbench are [unreleased source changes](docs/P1-P2.md). No new device performance number is claimed.
+> **Main (0.1.5 candidate, not published) is ahead of Maven 0.1.4:** P1 renderer scratch reuse, P2 opt-in foreground/speculative scheduling and local diagnostics, and the redesigned sample workbench are [unreleased source changes](docs/P1-P2.md). New pre-release device evidence is linked below; the final versioned APK still needs acceptance.
 
 **SVGA-Next** is an independently maintained, modern Android SVGA playback and resource management library. Its rendering engine is refactored from the Apache-2.0 official `SVGAPlayer-Android` (`662d0dc`), while the resource management layer is built from scratch with explicit reference-counted ownership (`ResourceLease`), byte-sized LRU caching (`ByteSizedCache`), in-flight request coalescing, and lifecycle-aware view binding (`ManagedSvgaImageView`).
 
 It uses an independent `dev.svganext.*` namespace so it can run side-by-side with legacy `com.opensource.svgaplayer`, or use `svga-compat` for import/XML-preserving migration. Validate business assets, callback/audio behavior and decode limits before production rollout; API compatibility is not a guarantee that every asset or behavior is identical.
+
+## Why SVGA-Next?
+
+Built for repeated, concurrent SVGA assets in chat rooms, live gifts and RecyclerView. Coalesce duplicate preparation, retain decoded resources while any view owns a lease, enforce byte budgets and cancel recycled rows. The goal is predictable resource ownership rather than a claim that every frame renders faster.
+
+- **Try it:** [Maven quick start](#quick-start) (published 0.1.4) · [Demo and verification guide](docs/DEMO.md) · [Latest tested source build](https://github.com/rendonglugit/svga-next/actions/runs/51711509020) (CI artifact, sign-in required).
+- **Evidence:** [Three-device pre-release acceptance](docs/STABILITY-2026-12-25.md) · [Pixel 8 raw benchmark](docs/release-evidence/2026-12-25/pixel8-api37-benchmark.json).
+
+### Recent pre-release measurements (db22a12, 0.1.5-SNAPSHOT)
+
+Same source on three physical devices; these numbers are not yet measurements of the final versioned candidate. Pixel 8 and Redmi 9C each passed all ten instrumented tests; vivo passed six targeted cases. 30-second Next list stress: 1,187 / 1,238 / 1,187 successful loads (Pixel 8 / vivo / Redmi), zero reported failures; bind-to-first-CPU-draw P95 19.56 / 19.57 / 56.71 ms. These are not presented FPS or equal-scheduler throughput comparisons.
+
+| Pixel 8, heartbeat.svga | Next | Official | Official + cache |
+|---|---:|---:|---:|
+| Warmed decode median | 583.44 ms | 657.53 ms | 702.76 ms |
+| Repeat load median (ORIGINAL) | 0.068 ms | 680.93 ms | 0.028 ms |
+| CPU onDraw P95 / P99 | 0.408 / 1.485 ms | 0.567 / 0.856 ms | 0.819 / 2.609 ms |
+| Estimated bitmap + encoded bytes (ORIGINAL) | 138,128 | 452,963 | 452,963 |
+
+Five repeat samples after one warmup, same verified bytes, 480×270, profileable build, three-second playback. Both cache arms hit 5/5; all draw rates were about 30/s. The cached official control can be faster on a hit; the value of Next is ownership, coalescing, bounded cache/scheduling and recycling. These estimates are not total process memory; CPU recording is not GPU presentation. [Method and limitations](docs/release-evidence/2026-12-25/pixel8-api37-benchmark.json).
 
 ## Capabilities by version
 
@@ -88,7 +108,7 @@ Further reading: [English demo guide](docs/DEMO.md) · [Architecture](docs/ARCHI
 ./gradlew :svga-core:publishToMavenLocal :svga-player:publishToMavenLocal :svga-runtime:publishToMavenLocal :svga-compat:publishToMavenLocal
 ```
 
-Use `mavenCentral()` for the published release. For a source build only, run the command above and use `mavenLocal()` with version `0.1.5-SNAPSHOT`; it does not overwrite 0.1.4. Choose your integration mode:
+Use `mavenCentral()` for the published release. For a source build only, run the command above and use `mavenLocal()` with version `0.1.5` (local candidate); it does not overwrite 0.1.4. Choose your integration mode:
 
 ```kotlin
 // Option A (Recommended for new projects): Modern runtime with lease ownership & ManagedSvgaImageView
@@ -98,7 +118,7 @@ implementation("io.github.rendonglugit:svga-runtime:0.1.4")
 implementation("io.github.rendonglugit:svga-compat:0.1.4")
 ```
 
-For local source use after publishToMavenLocal, replace the selected module version with `0.1.5-SNAPSHOT` (not a Central artifact).
+For local source use after publishToMavenLocal, replace the selected module version with `0.1.5` (local candidate) (not a Central artifact).
 
 ### 2. Initialize Global `SvgaLoader` (Application)
 

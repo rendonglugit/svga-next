@@ -1,6 +1,6 @@
 # English demo / live verification guide
 
-The sample APK is built from the **same checkout** as the four library modules. Main is currently `0.1.5-SNAPSHOT` (P1/P2 + stability fixes + Demo); Maven Central `0.1.4` is the immutable P0 release. Do not confuse the two.
+The sample APK is built from the **same checkout** as the four library modules. Main is currently the unpublished `0.1.5` candidate (P1/P2 + stability fixes + Demo); Maven Central `0.1.4` is the immutable P0 release. Do not confuse the two.
 
 ## Start in English
 

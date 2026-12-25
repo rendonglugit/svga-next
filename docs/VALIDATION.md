@@ -54,3 +54,8 @@ Lint 的 8 项 warning 包括较旧的绘制反射、旧 SDK 条件和静态解�
 ### English Demo and Runtime Lab follow-up
 
 The Gradle `debugRuntimeClasspath` report resolved the sample's runtime, player, core and substituted upstream coordinate to local project modules, and kept `benchmark-upstream` as a separate official comparator. The English regression traverses **nine** setup screens and spinner choices (no actual network or playback I/O in that test), checks persisted locale and locale-dependent labels; the Runtime Lab test checks cancellation before speculative dispatch and reports only observed values. Full local test result: core 32, player 76, runtime 39, compat 15, sample 20 = **182 passed, 0 failed/errors/skipped**; source audit 169 files. Android device screenshots and actual device performance remain unverified. See [English demo guide](DEMO.md) and [Android Weekly notes](ANDROID-WEEKLY.md).
+
+
+## 2026-12-25 最新验收基线
+
+源码 `db22a12`：220 项 JVM、API 23 / 35 模拟器各 10 项通过；Pixel 8/API37 和 Redmi 9C/API29 真机各 10 项通过，vivo/API35 6 项定向测试通过。报告、XML、原始跑分和测试边界详见 [STABILITY-2026-12-25](STABILITY-2026-12-25.md)。这批证据属于 0.1.5-SNAPSHOT，不视作最终 0.1.5 版本化 APK 证据，正式发布门禁保持不变。

@@ -10,6 +10,10 @@ ROOT = Path(__file__).resolve().parents[1]
 data = json.loads((ROOT / "docs/project-status.json").read_text())
 source = re.search(r'^\s*version = "([^"]+)"', (ROOT / "build.gradle.kts").read_text(), re.M).group(1)
 published = data["publishedVersion"]
+physical = data.get("physicalEvidence")
+physical_en = physical["en"] if physical else f"Historical {data['historicalDeviceBenchmarkVersion']}; no new device comparison."
+physical_zh = physical["zh"] if physical else f"历史 {data['historicalDeviceBenchmarkVersion']}；无新增真机对比数据。"
+physical_path = physical["path"] if physical else "docs/benchmarks/RESULTS.md"
 sample_build=(ROOT/"sample/build.gradle.kts").read_text()
 min_sdk=re.search(r"minSdk\s*=\s*(\d+)",sample_build).group(1)
 compile_sdk=re.search(r"compileSdk\s*=\s*(\d+)",sample_build).group(1)
@@ -32,17 +36,17 @@ def version_md(zh):
 | 状态 | 版本与边界 |
 |---|---|
 | Maven Central | `{published}`，已发布 P0 + 已有能力；[发布 Workflow](https://github.com/rendonglugit/svga-next/actions/runs/{data['publishedRun']}) |
-| 本工程 main / Demo | `{source}`，P1/P2、稳定性修复及中英文 Demo 源码；须通过发布门禁，尚未作为新 Maven 版本发布 |
+| 本工程 main / Demo | `{source}`，P1/P2、稳定性修复与双语 Demo；{("已发布" if source == published else "发布候选，尚未发布到 Central")} |
 | 已验收源码基线 | `{data['validatedSourceCommit'][:7]}`，{data['validatedTests']} 项测试全绿、{data['validatedSourceFiles']} 个源码文件审计；[Android CI / APK](https://github.com/rendonglugit/svga-next/actions/runs/{data['validatedSourceRun']}) |
-| 真实设备数据 | 历史 `{data['historicalDeviceBenchmarkVersion']}`；未产生 P1/P2 的全新真机对比数据 |'''
+| 真实设备数据 | {physical_zh} [证据]({physical_path}) |'''
     return f'''[![Maven Central {published}](https://img.shields.io/badge/Maven%20Central-{published}-blue.svg)](https://central.sonatype.com/artifact/io.github.rendonglugit/svga-compat/{published}) ![main {source}](https://img.shields.io/badge/main-{source.replace("-", "--")}-teal.svg) ![Apache 2.0](https://img.shields.io/badge/license-Apache--2.0-green.svg) ![Android API {min_sdk}+](https://img.shields.io/badge/Android-API%20{min_sdk}%2B-green.svg) ![Kotlin {kotlin}](https://img.shields.io/badge/Kotlin-{kotlin}-purple.svg)
 
 | Status | Version and scope |
 |---|---|
 | Maven Central | `{published}`, published P0 and existing capabilities; [release workflow](https://github.com/rendonglugit/svga-next/actions/runs/{data['publishedRun']}) |
-| Main / Demo | `{source}`, P1/P2, stability fixes and bilingual sample from source; release gated, no new Maven publication |
+| Main / Demo | `{source}`, P1/P2, stability fixes and bilingual sample; {("published" if source == published else "release candidate, not published on Central")} |
 | Validated source baseline | `{data['validatedSourceCommit'][:7]}`: {data['validatedTests']} passing tests / {data['validatedSourceFiles']} audited source files; [Android CI / APK](https://github.com/rendonglugit/svga-next/actions/runs/{data['validatedSourceRun']}) |
-| Real-device evidence | Historical `{data['historicalDeviceBenchmarkVersion']}`; no new P1/P2 device comparison |'''
+| Real-device evidence | {physical_en} [Evidence]({physical_path}) |'''
 def features_md(zh):
     lines = ["| 能力 | 版本 | 说明 |","|---|---|---|"] if zh else ["| Capability | Availability | Evidence / boundary |","|---|---|---|"]
     for f in data["features"]:
@@ -72,9 +76,10 @@ def demos_html():
 def version_html():
     return f'''    <div class="release-strip">
       <div><span class="status-tag">Maven Central</span> <strong>{esc(published)}</strong><p>{bi("Published P0 and prior capabilities.","正式发布 P0 与已有能力。")}</p></div>
-      <div><span class="status-tag">main / Demo</span> <strong>{esc(source)}</strong><p>{bi("P1/P2, stability fixes and bilingual sample; release gated.","P1/P2、稳定性修复和中英文 Demo；发布门禁未通过。")}</p></div>
+      <div><span class="status-tag">main / Demo</span> <strong>{esc(source)}</strong><p>{bi("Published source." if source == published else "Release candidate; not published on Central.", "已发布源码。" if source == published else "发布候选，尚未发布至 Central。")}</p></div>
       <div><span class="status-tag">{bi("Verified baseline","验收基线")}</span> <strong>{esc(data["validatedSourceCommit"][:7])}</strong><p>{bi(str(data["validatedTests"])+" tests passed; "+str(data["validatedSourceFiles"])+" audited files.",str(data["validatedTests"])+" 项测试通过；"+str(data["validatedSourceFiles"])+" 个文件审计。")} <a href="https://github.com/rendonglugit/svga-next/actions/runs/{data['validatedSourceRun']}">{bi("Build artifacts","构建产物")}</a></p></div>
     </div>
+    <p class="section-sub">{bi(physical_en,physical_zh)} <a href="https://github.com/rendonglugit/svga-next/blob/main/{esc(physical_path)}">{bi("Device evidence","真机证据")}</a></p>
     <p class="section-sub">{bi(f"Android API {min_sdk}+ · compileSdk {compile_sdk} · Kotlin {kotlin}", f"Android API {min_sdk}+ · compileSdk {compile_sdk} · Kotlin {kotlin}")}</p>'''
 def replace_block(text, name, body):
     start = f"<!-- SYNC:{name}:BEGIN -->"

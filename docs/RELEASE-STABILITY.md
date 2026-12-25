@@ -1,6 +1,6 @@
 # Stability-first release policy / 稳定性优先发布门禁
 
-**Current formal release: Maven 0.1.4. Current source: 0.1.5-SNAPSHOT.** A green JVM job, an emulator job, or a single benchmark does not prove an absence of defects; never describe the project as 100% bug-free. A failure, unresolved finding, or unavailable acceptance evidence blocks publication. Keep working on main without creating a release tag or changing the Maven release marker until acceptance is complete.
+**Current formal release: Maven 0.1.4. Current source: 0.1.5 candidate (not published).** A green JVM job, an emulator job, or a single benchmark does not prove an absence of defects; never describe the project as 100% bug-free. A failure, unresolved finding, or unavailable acceptance evidence blocks publication. Keep working on main without creating a release tag or changing the Maven release marker until acceptance is complete.
 
 ## Independent acceptance layers
 

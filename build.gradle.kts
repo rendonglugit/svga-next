@@ -10,7 +10,7 @@ plugins {
 }
 allprojects {
     group = "io.github.rendonglugit"
-    version = "0.1.5-SNAPSHOT"
+    version = "0.1.5"
 }
 
 subprojects {

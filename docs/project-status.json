@@ -136,5 +136,11 @@
       "enDetail": "Manual bitmap sampling comparison in a 64dp widget; inspect image quality and size separately.",
       "zhDetail": "64dp 控件手动采样对比；分别观察画质及尺寸。"
     }
-  ]
+  ],
+  "physicalEvidence": {
+    "sourceCommit": "db22a12d830ed66164e6c56938d8fc6e3c837f5f",
+    "en": "Pixel 8 API 37 and Redmi 9C API 29: 10/10 each; vivo API 35: six targeted tests. Pre-release source, not the final versioned APK.",
+    "zh": "Pixel 8 API 37 与 Redmi 9C API 29 各 10/10；vivo API 35 六项定向用例。为发布前源码验证，非最终版本 APK。",
+    "path": "docs/STABILITY-2026-12-25.md"
+  }
 }
