@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
-from device_smoke_report import SMOKE_CLASS, SMOKE_TESTS, validate_smoke_reports
+from device_smoke_report import SMOKE_CLASS, SMOKE_TESTS, DEMO_CLASS, DEMO_TESTS, validate_smoke_reports
 from release_gate import CHECKS, validate
 
 SOURCE = "a" * 64
@@ -140,6 +140,23 @@ class GateTest(unittest.TestCase):
         path.write_bytes(smoke_xml("device"))
         with self.assertRaises(ValueError):
             validate_smoke_reports([path, path])
+
+    def test_expanded_demo_report_requires_all_cases(self):
+        file = self.root / "demo.xml"
+        root = ET.fromstring(smoke_xml("synthetic"))
+        file.write_bytes(ET.tostring(root))
+        with self.assertRaises(ValueError):
+            validate_smoke_reports([file], require_demo=True)
+        for name in sorted(DEMO_TESTS):
+            ET.SubElement(root, "testcase", classname=DEMO_CLASS, name=name)
+        root.set("tests", str(len(root)))
+        file.write_bytes(ET.tostring(root))
+        self.assertEqual(len(SMOKE_TESTS) + len(DEMO_TESTS), validate_smoke_reports([file], require_demo=True))
+        root[-1].set("status", "skipped")
+        file.write_bytes(ET.tostring(root))
+        with self.assertRaises(ValueError):
+            validate_smoke_reports([file], require_demo=True)
+
 
 class EmulatorHarnessTest(unittest.TestCase):
     """SDK path and failure handling regressions, with no actual emulator attached."""

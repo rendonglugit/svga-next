@@ -80,4 +80,4 @@ test "$actual_api" = "$EXPECTED_API"
 sha256sum sample/build/outputs/apk/debug/*.apk sample/build/outputs/apk/androidTest/debug/*.apk >device-smoke/apk-sha256.txt
 python3 tools/release_gate.py --fingerprint >device-smoke/source-sha256.txt
 timeout 900 ./gradlew :sample:connectedDebugAndroidTest
-python3 tools/device_smoke_report.py sample/build/outputs/androidTest-results/connected | tee device-smoke/validation.txt
+python3 tools/device_smoke_report.py --require-demo sample/build/outputs/androidTest-results/connected | tee device-smoke/validation.txt

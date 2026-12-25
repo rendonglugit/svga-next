@@ -54,3 +54,17 @@ Second integrated JVM/Robolectric run: 208 tests (core 33, player 89, runtime 45
 - On two authorized physical Android devices, run instrumented tests and the complete rendering/dynamic/ownership/audio/stress/quality/memory matrix with exact candidate source.
 - Update the release evidence after review and actual measurements. Missing hardware evidence is a release blocker, not an asserted pass.
 - Historical 0.1.3 device metrics and Maven 0.1.4 source remain distinct from the source-only stability fixes. No re-upload or moving an existing tag.
+
+## Expanded emulator acceptance requested (09:23 UTC+08)
+
+The next emulator pass adds real Demo journeys, without substituting emulator results for physical-device evidence. The previous 209 JVM and six emulator case results remain pinned to their original source. New journey results are pending until both Android CI jobs execute and the original JUnit XML is validated.
+
+- Workbench eight navigation cards, English/Chinese switching, persistence through recreation and actual Runtime Lab navigation.
+- Runtime Lab six-way cold/warm load counts, prefetch hit, queued promotion, all three sampling estimates, eligible first CPU draw, viewport release/return, interruption and cache cleanup.
+- Dynamic gift template, long multilingual nickname, layer toggle, two independently configured Drawables sharing an entity, return and recreation.
+- Legacy frame extraction and SafeClear while two Views retain ownership, then independent unbind/release and reload.
+- Normal, fullscreen and small-widget profiling controls with local assets, engine switching and reload.
+- 30-second mixed local list stress per engine (Next, official, official+cache): positive successful load count and zero reported load failures.
+- Three-engine local benchmark and fresh JSON report, same ORIGINAL repeat-decode policy, all engines complete.
+
+The emulator harness requires all ten named cases (three original stability tests and seven Demo journeys) exactly once, with no failed, errored or skipped test. Timing, audio output, vendor GPU behaviour, long-duration memory health and device visual equivalence remain unverified. The formal physical release gate and the 0.1.4 Maven marker are unchanged.

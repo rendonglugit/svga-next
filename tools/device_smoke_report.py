@@ -10,11 +10,24 @@ SMOKE_TESTS = frozenset((
     "actualAttachedViewsRebindAndReleaseIndependently",
     "nativeCanvasCallbackClearAbortsSecondLayerAndRestoresCanvas",
 ))
+DEMO_CLASS = "dev.svganext.sample.DemoJourneyTest"
+DEMO_TESTS = frozenset((
+    "workbenchLanguageAndNavigation",
+    "runtimeLabColdWarmPromotionViewportAndCancellation",
+    "dynamicTemplateEditsAndTwoViewIsolation",
+    "compatSafeClearAndFrameExtraction",
+    "profilerNormalFullscreenAndDownsample",
+    "threeEngineListStress",
+    "threeEngineBenchmarkProducesFreshReport",
+))
 MAX_REPORT_BYTES = 16 * 1024 * 1024
 
 
-def validate_smoke_reports(paths):
+def validate_smoke_reports(paths, require_demo=False):
     """Require every smoke case exactly once and no skipped/failed/error cases."""
+    required = {(SMOKE_CLASS, name) for name in SMOKE_TESTS}
+    if require_demo:
+        required.update((DEMO_CLASS, name) for name in DEMO_TESTS)
     passed = set()
     count = 0
     for path in paths:
@@ -44,26 +57,28 @@ def validate_smoke_reports(paths):
                 raise ValueError(f"Failed/skipped instrumentation test: {case.get('name')}")
             if case.get("status", "").lower() in ("notrun", "ignored", "skipped", "failed", "error"):
                 raise ValueError(f"Instrumentation did not pass: {case.get('name')}")
-            if case.get("classname") == SMOKE_CLASS and case.get("name") in SMOKE_TESTS:
-                name = case.get("name")
-                if name in passed:
-                    raise ValueError(f"Duplicate smoke result: {name}")
-                passed.add(name)
-    if passed != SMOKE_TESTS:
-        raise ValueError(f"Missing passing smoke tests: {', '.join(sorted(SMOKE_TESTS - passed))}")
+            key = (case.get("classname"), case.get("name"))
+            if key in required:
+                if key in passed:
+                    raise ValueError(f"Duplicate smoke result: {key}")
+                passed.add(key)
+    if passed != required:
+        missing = ", ".join(f"{cls}.{name}" for cls, name in sorted(required - passed))
+        raise ValueError(f"Missing passing smoke tests: {missing}")
     return count
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("path", type=Path, help="JUnit XML or directory of TEST-*.xml")
+    parser.add_argument("--require-demo", action="store_true", help="Require all seven actual Demo journeys in addition to core smoke tests")
     args = parser.parse_args()
     paths = sorted(args.path.rglob("TEST-*.xml")) if args.path.is_dir() else [args.path]
     try:
-        count = validate_smoke_reports(paths)
+        count = validate_smoke_reports(paths, require_demo=args.require_demo)
     except (ValueError, OSError) as error:
         raise SystemExit(f"Device smoke blocked: {error}") from error
-    print(f"Verified {len(SMOKE_TESTS)} required smoke tests; {count} total passing cases.")
+    print(f"Verified {len(SMOKE_TESTS) + (len(DEMO_TESTS) if args.require_demo else 0)} required smoke tests; {count} total passing cases.")
 
 
 if __name__ == "__main__":
