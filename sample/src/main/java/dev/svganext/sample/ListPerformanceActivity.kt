@@ -165,7 +165,7 @@ class ListPerformanceActivity : Activity() {
         titleRow.addView(DemoUi.language(this), LinearLayout.LayoutParams(-2, -2))
         header.addView(titleRow)
         header.addView(TextView(this).apply {
-            text = SampleI18n.t("原图解码 · 等尺寸视口 · 静音音频准备", "Original decode · equal viewport · muted audio preparation")
+            text = SampleI18n.t("原图 · 等视口 · 静音；官方两组限制 2 个在途解析", "Original · equal viewport · muted; official arms cap 2 active decodes")
             textSize = 12f
             setTextColor(Color.rgb(100, 110, 125))
         })
@@ -345,7 +345,7 @@ class ListPerformanceActivity : Activity() {
         stressButton.text = SampleI18n.t("停止压力测试", "Stop stress test")
         val start = android.os.SystemClock.elapsedRealtime()
         var down = true
-        Log.i(LOG_TAG, "STRESS_START engine=${engine.id} durationMs=30000 source=local_alternating decode=original")
+        Log.i(LOG_TAG, "STRESS_START engine=${engine.id} durationMs=30000 source=local_alternating decode=original admission=${if (isSvgaNext) "runtime-default" else "host2/32"}")
         val task = object : Runnable {
             override fun run() {
                 if (!stressRunning || disposed) return
@@ -370,7 +370,7 @@ class ListPerformanceActivity : Activity() {
         recyclerView.stopScroll()
         stressButton.text = SampleI18n.t("开始 30 秒混合素材测试", "Start 30s mixed-asset test")
         val firstDraw = if (isSvgaNext) " firstDrawCpuSamples=${firstDrawSamples.size} firstDrawCpuP95Ms=${BenchmarkStatistics.p95(firstDrawSamples)} firstDrawCpuP99Ms=${BenchmarkStatistics.p99(firstDrawSamples)}" else ""
-        Log.i(LOG_TAG, "STRESS_END engine=${engine.id} ready=$loadSuccesses failed=$loadFailures$firstDraw")
+        Log.i(LOG_TAG, "STRESS_END engine=${engine.id} ready=$loadSuccesses failed=$loadFailures$firstDraw ${if (isSvgaNext) "" else OfficialBenchmarkEngine.scrollAdmissionState()}")
     }
 
     private class ItemHolder(
@@ -565,9 +565,10 @@ class ListPerformanceActivity : Activity() {
                 } else {
                     SampleI18n.t("无实体内存缓存", "No entity memory cache")
                 }
+                val admission = if (isSvgaNext) "" else "\n" + SampleI18n.t("官方宿主准入 2/32：", "Official host admission 2/32: ") + OfficialBenchmarkEngine.scrollAdmissionState()
                 val engineLabel = engine.title()
-                hudText.text = SampleI18n.t("📊 当前: $engineLabel  |  模式: ${currentMode.shortDesc}\n$cacheInfo\n💾 Java堆: ${String.format(Locale.US, "%.1f", heapMiB)} MB  |  Native堆: ${String.format(Locale.US, "%.1f", nativeMiB)} MB", "Engine: $engineLabel | Mode: ${currentMode.shortDesc}\n$cacheInfo\nJava heap: ${String.format(Locale.US, "%.1f", heapMiB)} MB | Native heap: ${String.format(Locale.US, "%.1f", nativeMiB)} MB")
-                if (stressRunning) Log.i(LOG_TAG, "STRESS_SAMPLE javaMiB=$heapMiB nativeMiB=$nativeMiB $cacheInfo")
+                hudText.text = SampleI18n.t("📊 当前: $engineLabel  |  模式: ${currentMode.shortDesc}\n$cacheInfo$admission\n💾 Java堆: ${String.format(Locale.US, "%.1f", heapMiB)} MB  |  Native堆: ${String.format(Locale.US, "%.1f", nativeMiB)} MB", "Engine: $engineLabel | Mode: ${currentMode.shortDesc}\n$cacheInfo$admission\nJava heap: ${String.format(Locale.US, "%.1f", heapMiB)} MB | Native heap: ${String.format(Locale.US, "%.1f", nativeMiB)} MB")
+                if (stressRunning) Log.i(LOG_TAG, "STRESS_SAMPLE javaMiB=$heapMiB nativeMiB=$nativeMiB $cacheInfo$admission")
                 handler.postDelayed(this, 500)
             }
         }

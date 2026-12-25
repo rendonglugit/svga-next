@@ -105,8 +105,8 @@
       "activity": "ListPerformanceActivity",
       "en": "30-second list stress",
       "zh": "30 秒列表压测",
-      "enDetail": "Three engines, local mixed assets, ORIGINAL resolution, equal viewports; observe counters and collect FrameTimeline separately.",
-      "zhDetail": "三引擎本地混合素材、原图和等视口；观测计数，单独采集 FrameTimeline。"
+      "enDetail": "Three engines, local mixed assets, ORIGINAL resolution, equal viewports. Official arms use a host cap of 2 active / 32 queued decodes; collect FrameTimeline separately.",
+      "zhDetail": "三引擎本地混合素材、原图和等视口；官方两组由宿主限制 2 路在途 / 32 路排队，单独采集 FrameTimeline。"
     },
     {
       "activity": "NormalPerformanceActivity",

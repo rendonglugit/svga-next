@@ -265,11 +265,28 @@ class DemoJourneyTest {
                     ?: throw AssertionError("No completed stress observation for $id")
                 assertTrue("No successful loads for $id: ${result.value}", result.groupValues[1].toInt() > 0)
                 assertEquals("Load failures for $id: ${result.value}", 0, result.groupValues[2].toInt())
+                if (id != "next") {
+                    val admission = Regex("STRESS_END engine=$id ready=\\d+ failed=\\d+ active=(\\d+) queued=(\\d+) highWater=(\\d+)")
+                        .findAll(log).lastOrNull() ?: throw AssertionError("Missing actual official admission counters")
+                    assertTrue(admission.groupValues[1].toInt() <= 2)
+                    assertTrue(admission.groupValues[2].toInt() <= 32)
+                    assertTrue(admission.groupValues[3].toInt() in 1..2)
+                }
                 s.onActivity { a ->
                     assertEquals(30, views(a).filterIsInstance<RecyclerView>().single().adapter?.itemCount)
                 }
             }
         }
+        // Recycled/finished rows must cancel their queued work. Running raw
+        // parses keep their slots until the callback and then close their entity.
+        val deadline = SystemClock.elapsedRealtime() + 30_000
+        var state = ""
+        do {
+            instrumentation.runOnMainSync { state = dev.svganext.sample.performance.OfficialBenchmarkEngine.scrollAdmissionState() }
+            if (state.startsWith("active=0 queued=0 ")) return
+            SystemClock.sleep(150)
+        } while (SystemClock.elapsedRealtime() < deadline)
+        fail("Official list admission did not drain after Activity finish: $state")
     }
 
     @Test fun threeEngineBenchmarkProducesFreshReport() {

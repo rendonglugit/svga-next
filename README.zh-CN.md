@@ -97,7 +97,7 @@
 | 动态替换 ([`DynamicDemoActivity`](https://github.com/rendonglugit/svga-next/blob/main/sample/src/main/java/dev/svganext/sample/DynamicDemoActivity.kt)) | 头像、昵称、徽章、图层显隐、矩形热区及双 View 动态实例隔离。 |
 | 存量兼容 ([`CompatDemoActivity`](https://github.com/rendonglugit/svga-next/blob/main/sample/src/main/java/dev/svganext/sample/CompatDemoActivity.kt)) | 本地 compat 模块的旧 API 与 Safe-Clear 场景。 |
 | 三引擎基准 ([`PerformanceActivity`](https://github.com/rendonglugit/svga-next/blob/main/sample/src/main/java/dev/svganext/sample/PerformanceActivity.kt)) | Next / 官方 / 官方+缓存。重加载三组统一 ORIGINAL，场景采样 kernel 单独比较；JSON 输出采样、资源估算和真实缓存命中；CPU P95/P99 非 GPU 性能。 |
-| 30 秒列表压测 ([`ListPerformanceActivity`](https://github.com/rendonglugit/svga-next/blob/main/sample/src/main/java/dev/svganext/sample/ListPerformanceActivity.kt)) | 三引擎本地混合素材、原图和等视口；观测计数，单独采集 FrameTimeline。 |
+| 30 秒列表压测 ([`ListPerformanceActivity`](https://github.com/rendonglugit/svga-next/blob/main/sample/src/main/java/dev/svganext/sample/ListPerformanceActivity.kt)) | 三引擎本地混合素材、原图和等视口；官方两组由宿主限制 2 路在途 / 32 路排队，单独采集 FrameTimeline。 |
 | 单 View Profiler ([`NormalPerformanceActivity`](https://github.com/rendonglugit/svga-next/blob/main/sample/src/main/java/dev/svganext/sample/NormalPerformanceActivity.kt)) | 手动普通尺寸播放与 onDraw 观测，配合 Android Studio 或 Perfetto。 |
 | 全屏 Profiler ([`FullscreenPerformanceActivity`](https://github.com/rendonglugit/svga-next/blob/main/sample/src/main/java/dev/svganext/sample/FullscreenPerformanceActivity.kt)) | 实际内容区全屏播放，默认本地素材。 |
 | 小控件 Profiler ([`DownsamplePerformanceActivity`](https://github.com/rendonglugit/svga-next/blob/main/sample/src/main/java/dev/svganext/sample/DownsamplePerformanceActivity.kt)) | 64dp 控件手动采样对比；分别观察画质及尺寸。 |

@@ -126,6 +126,14 @@ class SvgaNextBenchmarkEngine(private val context: Context) : BenchmarkEngine {
 }
 
 class OfficialBenchmarkEngine(private val context: Context, private val cacheRepeats: Boolean = false) : BenchmarkEngine {
+    companion object {
+        // Shared across old/new list engines: a recycled row or engine switch
+        // cannot free an in-flight upstream parse's actual resource admission.
+        const val SCROLL_MAX_ACTIVE = 2
+        const val SCROLL_MAX_QUEUED = 32
+        private val scrollAdmission = ScrollDecodeAdmission<LoadedBenchmarkAnimation>(SCROLL_MAX_ACTIVE, SCROLL_MAX_QUEUED)
+        fun scrollAdmissionState() = "active=${scrollAdmission.active} queued=${scrollAdmission.queued} highWater=${scrollAdmission.highWaterActive}"
+    }
     override val id = if (cacheRepeats) "official-cache" else "official"
     override val label = if (cacheRepeats) SampleI18n.t("官方 + 实体缓存", "Official + entity cache") else SampleI18n.t("官方 SVGAPlayer", "Official SVGAPlayer")
     private val cache = ByteSizedCache<String, LoadedBenchmarkAnimation>(32L * 1024 * 1024,
@@ -143,15 +151,20 @@ class OfficialBenchmarkEngine(private val context: Context, private val cacheRep
 
     private fun load(config: BenchmarkConfig, sampleSize: Boolean, callback: (Result<LoadedBenchmarkAnimation>) -> Unit): CancelHandle {
         val first = AtomicReference<OfficialVideo?>()
+        val terminal = AtomicBoolean(false)
         val parser = OfficialParser(context)
         if (sampleSize) parser.setFrameSize(config.width, config.height)
         val completion = object : OfficialParser.ParseCompletion {
             override fun onComplete(videoItem: OfficialVideo) {
                 // Observe at most one result without clearing a duplicate of the first entity.
-                if (first.compareAndSet(null, videoItem)) callback(Result.success(OfficialAnimation(videoItem)))
-                else if (first.get() !== videoItem) videoItem.clear()
+                if (first.compareAndSet(null, videoItem)) {
+                    if (terminal.compareAndSet(false, true)) callback(Result.success(OfficialAnimation(videoItem)))
+                    else videoItem.clear()
+                } else if (first.get() !== videoItem) videoItem.clear()
             }
-            override fun onError() = callback(Result.failure(IllegalStateException("Official parse failed")))
+            override fun onError() {
+                if (terminal.compareAndSet(false, true)) callback(Result.failure(IllegalStateException("Official parse failed")))
+            }
         }
         return when (val source = config.source) {
             is BenchmarkSource.Asset -> {
@@ -174,11 +187,24 @@ class OfficialBenchmarkEngine(private val context: Context, private val cacheRep
 
     override fun repeatCounters() = RepeatLoadCounters(repeatRequests, repeatHits)
 
-    /** RecyclerView baseline: both engines decode ORIGINAL resolution. */
+    /**
+     * RecyclerView baseline: ORIGINAL resolution, unchanged upstream parser.
+     * The host bounds decode admission to avoid its unbounded cached thread pool.
+     * Cached hits bypass admission; misses use the same conservative cap in both
+     * official arms. The separate sequential kernel/repeat benchmark is unchanged.
+     */
     fun loadForScroll(config: BenchmarkConfig, callback: (Result<LoadedBenchmarkAnimation>) -> Unit): CancelHandle =
-        if (cacheRepeats) loadCached(config, callback) else load(config, sampleSize = false, callback)
+        if (cacheRepeats) loadCached(config, callback, forScroll = true) else loadScrollMiss(config, callback)
 
-    private fun loadCached(config: BenchmarkConfig, callback: (Result<LoadedBenchmarkAnimation>) -> Unit, onHit: () -> Unit = {}): CancelHandle {
+    private fun loadScrollMiss(config: BenchmarkConfig, callback: (Result<LoadedBenchmarkAnimation>) -> Unit): CancelHandle =
+        scrollAdmission.submit({ done ->
+            // Do not invoke the vendor cancel handle for running scroll misses:
+            // its cancellation need not deliver a terminal callback.
+            load(config, sampleSize = false, done)
+        }, callback)
+
+    private fun loadCached(config: BenchmarkConfig, callback: (Result<LoadedBenchmarkAnimation>) -> Unit,
+                           forScroll: Boolean = false, onHit: () -> Unit = {}): CancelHandle {
         val cancelled = AtomicBoolean(false)
         val cacheKey = config.source.key
         cache.acquire(cacheKey)?.let { lease ->
@@ -190,10 +216,11 @@ class OfficialBenchmarkEngine(private val context: Context, private val cacheRep
             return CancelHandle { cancelled.set(true) }
         }
         // Same full-resolution reload policy and nominal byte budget as runtime.
-        val handle = load(config, sampleSize = false) { result ->
+        val deliver: (Result<LoadedBenchmarkAnimation>) -> Unit = { result ->
             if (cancelled.get() || closed) result.getOrNull()?.close()
             else callback(result.map { CachedOfficialAnimation(cache.putAndAcquire(cacheKey, it)) })
         }
+        val handle = if (forScroll) loadScrollMiss(config, deliver) else load(config, sampleSize = false, deliver)
         return CancelHandle { cancelled.set(true); handle.cancel() }
     }
     override fun clearCache() { if (!closed) cache.clear() }
